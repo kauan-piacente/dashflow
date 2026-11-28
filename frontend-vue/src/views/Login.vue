@@ -1,47 +1,298 @@
+<script setup>
+import { reactive, ref } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { useAuthStore } from '../stores/authStore'
+
+const router = useRouter()
+const route = useRoute()
+const authStore = useAuthStore()
+
+const form = reactive({
+  email: '',
+  senha: '',
+  lembrar: true,
+})
+
+const erro = ref('')
+
+// Recuperação de senha
+const recuperando = ref(false)
+const etapaRecuperacao = ref(1)
+const recForm = reactive({
+  email: '',
+  codigo: '',
+  novaSenha: '',
+})
+const recMensagem = ref('')
+const recErro = ref('')
+const codigoTeste = ref('')
+
+async function entrar() {
+  erro.value = ''
+  try {
+    await authStore.login(form.email, form.senha, form.lembrar)
+    const destino = typeof route.query.redirect === 'string' ? route.query.redirect : '/dashboard'
+    router.push(destino)
+  } catch (e) {
+    erro.value = e.message || 'E-mail ou senha incorretos.'
+  }
+}
+
+function abrirRecuperacao() {
+  recuperando.value = true
+  etapaRecuperacao.value = 1
+  recForm.email = form.email
+  recForm.codigo = ''
+  recForm.novaSenha = ''
+  recMensagem.value = ''
+  recErro.value = ''
+  codigoTeste.value = ''
+}
+
+async function solicitarCodigo() {
+  recErro.value = ''
+  recMensagem.value = ''
+  codigoTeste.value = ''
+  try {
+    const resp = await authStore.solicitarRecuperacao(recForm.email)
+    recMensagem.value = resp.mensagem || 'Código gerado. Verifique seu e-mail.'
+    if (resp.codigoTeste) {
+      codigoTeste.value = resp.codigoTeste
+      recForm.codigo = resp.codigoTeste
+    }
+    etapaRecuperacao.value = 2
+  } catch (e) {
+    recErro.value = e.message
+  }
+}
+
+async function confirmarRedefinicao() {
+  recErro.value = ''
+  recMensagem.value = ''
+  try {
+    const resp = await authStore.redefinirSenha({
+      email: recForm.email,
+      codigo: recForm.codigo,
+      novaSenha: recForm.novaSenha,
+    })
+    recMensagem.value = resp.mensagem || 'Senha redefinida com sucesso!'
+    form.email = recForm.email
+    form.senha = ''
+    setTimeout(() => {
+      recuperando.value = false
+    }, 1800)
+  } catch (e) {
+    recErro.value = e.message
+  }
+}
+</script>
+
 <template>
-    <main class="relative flex min-h-screen flex-col items-center overflow-hidden bg-[#f7f8f3] text-[#233f47]">
-        <section class="relative flex w-full max-w-5xl flex-col items-center px-6 pb-8 pt-14" aria-label="Dashflow">
-            <nav class="absolute left-6 right-6 top-6 z-10 flex items-center justify-between sm:left-10 sm:right-10">
-                <RouterLink class="inline-flex items-center gap-2 text-[0.68rem] text-[#557174] no-underline transition-colors hover:text-[#233f47]" to="/">
-                    <span class="text-base transition-transform duration-200 hover:-translate-x-1" aria-hidden="true">←</span>
-                    Voltar para a home
-                </RouterLink>
-            </nav>
+  <main class="relative flex min-h-screen flex-col items-center overflow-hidden bg-[#f7f8f3] text-[#233f47]">
+    <section class="relative flex w-full max-w-5xl flex-col items-center px-6 pb-8 pt-14" aria-label="Dashflow">
+      <nav class="absolute left-6 right-6 top-6 z-10 flex items-center justify-between sm:left-10 sm:right-10">
+        <RouterLink
+          class="inline-flex items-center gap-2 text-[0.68rem] text-[#557174] no-underline transition-colors hover:text-[#233f47]"
+          to="/"
+        >
+          <span class="text-base transition-transform duration-200 hover:-translate-x-1" aria-hidden="true">←</span>
+          Voltar para a home
+        </RouterLink>
+      </nav>
 
-            <h1 class="mt-0 text-5xl font-extrabold tracking-tight text-[#284b50] sm:text-6xl">Dashflow</h1>
-            <p class="mt-3 max-w-md text-center text-sm leading-6 text-[#6c7e7d]">Sua rotina de dados mais simples, organizada e inteligente.</p>
-        </section>
+      <h1 class="mt-0 text-5xl font-extrabold tracking-tight text-[#284b50] sm:text-6xl">Dashflow</h1>
+      <p class="mt-3 max-w-md text-center text-sm leading-6 text-[#6c7e7d]">
+        Sua rotina de dados mais simples, organizada e inteligente.
+      </p>
+    </section>
 
-        <section class="flex w-full flex-1 items-start justify-center px-6 pb-12">
-            <form class="flex w-full max-w-md flex-col rounded-2xl border border-[#dfe7e1] bg-white p-7 shadow-[0_18px_50px_rgba(40,75,80,0.08)] sm:p-10" @submit.prevent="$router.push('/dashboard')">
-                <p class="mb-2.5 text-[0.58rem] font-bold tracking-[0.14em] text-[#6b8b8a]">ACESSO À SUA CONTA</p>
-                <h2 class="m-0 text-2xl font-semibold text-[#233f47]">Bem-vindo de volta!</h2>
-                <p class="mb-7 mt-2.5 text-sm leading-6 text-[#718281]">Entre para continuar acompanhando seus dados.</p>
+    <section class="flex w-full flex-1 items-start justify-center px-6 pb-12">
+      <!-- Formulário principal de Login -->
+      <form
+        v-if="!recuperando"
+        class="flex w-full max-w-md flex-col rounded-2xl border border-[#dfe7e1] bg-white p-7 shadow-[0_18px_50px_rgba(40,75,80,0.08)] sm:p-10"
+        @submit.prevent="entrar"
+      >
+        <p class="mb-2.5 text-[0.58rem] font-bold tracking-[0.14em] text-[#6b8b8a]">ACESSO À SUA CONTA</p>
+        <h2 class="m-0 text-2xl font-semibold text-[#233f47]">Bem-vindo de volta!</h2>
+        <p class="mb-7 mt-2.5 text-sm leading-6 text-[#718281]">Entre para continuar acompanhando seus dados.</p>
 
-                <label class="mb-1.5 text-xs font-bold text-[#3d5558]" for="email">EMAIL</label>
-                <input id="email" class="mb-5 h-11 w-full rounded-lg border border-[#d4dfda] bg-[#fbfcf9] px-3 text-[#203941] outline-none placeholder:text-sm placeholder:text-[#9aa8a5] focus:border-[#638b89] focus:ring-2 focus:ring-[#638b89]/20" name="email" type="email" autocomplete="email" placeholder="seu@email.com" />
+        <label class="mb-1.5 text-xs font-bold text-[#3d5558]" for="email">EMAIL</label>
+        <input
+          id="email"
+          v-model="form.email"
+          class="mb-5 h-11 w-full rounded-lg border border-[#d4dfda] bg-[#fbfcf9] px-3 text-[#203941] outline-none placeholder:text-sm placeholder:text-[#9aa8a5] focus:border-[#638b89] focus:ring-2 focus:ring-[#638b89]/20"
+          name="email"
+          type="email"
+          autocomplete="email"
+          placeholder="seu@email.com"
+          required
+        />
 
-                <label class="mb-1.5 text-xs font-bold text-[#3d5558]" for="password">SENHA</label>
-                <input id="password" class="h-11 w-full rounded-lg border border-[#d4dfda] bg-[#fbfcf9] px-3 text-[#203941] outline-none placeholder:text-sm placeholder:text-[#9aa8a5] focus:border-[#638b89] focus:ring-2 focus:ring-[#638b89]/20" name="password" type="password" autocomplete="current-password" placeholder="Digite sua senha" />
+        <label class="mb-1.5 text-xs font-bold text-[#3d5558]" for="password">SENHA</label>
+        <input
+          id="password"
+          v-model="form.senha"
+          class="h-11 w-full rounded-lg border border-[#d4dfda] bg-[#fbfcf9] px-3 text-[#203941] outline-none placeholder:text-sm placeholder:text-[#9aa8a5] focus:border-[#638b89] focus:ring-2 focus:ring-[#638b89]/20"
+          name="password"
+          type="password"
+          autocomplete="current-password"
+          placeholder="Digite sua senha"
+          required
+        />
 
-                <div class="mt-4 flex items-center justify-between gap-3">
-                    <label class="flex cursor-pointer items-center gap-2 text-xs text-[#718281]" for="remember">
-                        <input id="remember" class="m-0 h-3.5 w-3.5 accent-[#638b89]" name="remember" type="checkbox" />
-                        <span>Lembre de mim</span>
-                    </label>
-                    <a class="text-xs text-[#557174] no-underline hover:text-[#233f47] hover:underline" href="#">Esqueci a senha</a>
-                </div>
+        <div class="mt-4 flex items-center justify-between gap-3">
+          <label class="flex cursor-pointer items-center gap-2 text-xs text-[#718281]" for="remember">
+            <input
+              id="remember"
+              v-model="form.lembrar"
+              class="m-0 h-3.5 w-3.5 accent-[#638b89]"
+              name="remember"
+              type="checkbox"
+            />
+            <span>Lembre de mim</span>
+          </label>
+          <button
+            type="button"
+            @click="abrirRecuperacao"
+            class="cursor-pointer border-0 bg-transparent p-0 text-xs text-[#557174] hover:text-[#233f47] hover:underline"
+          >
+            Esqueci a senha
+          </button>
+        </div>
 
-                <button class="mt-7 flex h-11 w-full items-center justify-between rounded-lg border-0 bg-[#284b50] px-4 text-sm font-bold text-white transition duration-200 hover:bg-[#1f3d42]" type="submit">
-                    Entrar
-                    <span class="text-lg" aria-hidden="true">→</span>
-                </button>
+        <p
+          v-if="erro"
+          class="mt-4 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-semibold text-red-700"
+          role="alert"
+        >
+          {{ erro }}
+        </p>
 
-                <p class="mt-6 text-center text-xs text-[#718281]">
-                    Ainda não tem uma conta?
-                    <RouterLink class="font-bold text-[#284b50] no-underline hover:underline" to="/register">Criar cadastro</RouterLink>
-                </p>
-            </form>
-        </section>
-    </main>
+        <button
+          class="mt-7 flex h-11 w-full cursor-pointer items-center justify-between rounded-lg border-0 bg-[#284b50] px-4 text-sm font-bold text-white transition duration-200 hover:bg-[#1f3d42] disabled:cursor-not-allowed disabled:opacity-60"
+          type="submit"
+          :disabled="authStore.carregando"
+        >
+          <span>{{ authStore.carregando ? 'Entrando...' : 'Entrar' }}</span>
+          <span class="text-lg" aria-hidden="true">→</span>
+        </button>
+
+        <p class="mt-6 text-center text-xs text-[#718281]">
+          Ainda não tem uma conta?
+          <RouterLink class="font-bold text-[#284b50] no-underline hover:underline" to="/register">
+            Criar cadastro
+          </RouterLink>
+        </p>
+      </form>
+
+      <!-- Fluxo de Recuperação de Senha -->
+      <div
+        v-else
+        class="flex w-full max-w-md flex-col rounded-2xl border border-[#dfe7e1] bg-white p-7 shadow-[0_18px_50px_rgba(40,75,80,0.08)] sm:p-10"
+      >
+        <p class="mb-2.5 text-[0.58rem] font-bold tracking-[0.14em] text-[#6b8b8a]">RECUPERAÇÃO DE ACESSO</p>
+        <h2 class="m-0 text-2xl font-semibold text-[#233f47]">Redefinir senha</h2>
+        <p class="mb-6 mt-2 text-sm leading-6 text-[#718281]">
+          {{
+            etapaRecuperacao === 1
+              ? 'Informe o e-mail da sua conta para gerar um código temporário.'
+              : 'Digite o código recebido e escolha sua nova senha.'
+          }}
+        </p>
+
+        <form v-if="etapaRecuperacao === 1" @submit.prevent="solicitarCodigo" class="flex flex-col">
+          <label class="mb-1.5 text-xs font-bold text-[#3d5558]" for="rec-email">EMAIL</label>
+          <input
+            id="rec-email"
+            v-model="recForm.email"
+            type="email"
+            required
+            placeholder="seu@email.com"
+            class="h-11 w-full rounded-lg border border-[#d4dfda] bg-[#fbfcf9] px-3 text-sm text-[#203941] outline-none focus:border-[#638b89] focus:ring-2 focus:ring-[#638b89]/20"
+          />
+
+          <p
+            v-if="recErro"
+            class="mt-4 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-semibold text-red-700"
+          >
+            {{ recErro }}
+          </p>
+
+          <button
+            type="submit"
+            :disabled="authStore.carregando"
+            class="mt-6 flex h-11 w-full cursor-pointer items-center justify-between rounded-lg bg-[#284b50] px-4 text-sm font-bold text-white transition hover:bg-[#1f3d42] disabled:opacity-60"
+          >
+            <span>{{ authStore.carregando ? 'Enviando...' : 'Gerar código' }}</span>
+            <span aria-hidden="true">→</span>
+          </button>
+        </form>
+
+        <form v-else @submit.prevent="confirmarRedefinicao" class="flex flex-col gap-4">
+          <div
+            v-if="codigoTeste"
+            class="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800"
+          >
+            Ambiente local: código de verificação <strong>{{ codigoTeste }}</strong>
+          </div>
+
+          <div>
+            <label class="mb-1.5 block text-xs font-bold text-[#3d5558]" for="rec-codigo">CÓDIGO (6 DÍGITOS)</label>
+            <input
+              id="rec-codigo"
+              v-model="recForm.codigo"
+              type="text"
+              required
+              placeholder="000000"
+              class="h-11 w-full rounded-lg border border-[#d4dfda] bg-[#fbfcf9] px-3 text-sm text-[#203941] outline-none focus:border-[#638b89] focus:ring-2 focus:ring-[#638b89]/20"
+            />
+          </div>
+
+          <div>
+            <label class="mb-1.5 block text-xs font-bold text-[#3d5558]" for="rec-senha">NOVA SENHA</label>
+            <input
+              id="rec-senha"
+              v-model="recForm.novaSenha"
+              type="password"
+              required
+              minlength="8"
+              placeholder="Mín. 8 caracteres (letras e números)"
+              class="h-11 w-full rounded-lg border border-[#d4dfda] bg-[#fbfcf9] px-3 text-sm text-[#203941] outline-none focus:border-[#638b89] focus:ring-2 focus:ring-[#638b89]/20"
+            />
+          </div>
+
+          <p
+            v-if="recErro"
+            class="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-semibold text-red-700"
+          >
+            {{ recErro }}
+          </p>
+          <p
+            v-if="recMensagem"
+            class="rounded-lg border border-green-200 bg-green-50 px-3 py-2 text-xs font-semibold text-green-700"
+          >
+            {{ recMensagem }}
+          </p>
+
+          <button
+            type="submit"
+            :disabled="authStore.carregando"
+            class="mt-2 flex h-11 w-full cursor-pointer items-center justify-between rounded-lg bg-[#284b50] px-4 text-sm font-bold text-white transition hover:bg-[#1f3d42] disabled:opacity-60"
+          >
+            <span>{{ authStore.carregando ? 'Redefinindo...' : 'Salvar nova senha' }}</span>
+            <span aria-hidden="true">→</span>
+          </button>
+        </form>
+
+        <button
+          type="button"
+          @click="recuperando = false"
+          class="mt-5 cursor-pointer border-0 bg-transparent text-xs font-semibold text-[#557174] hover:text-[#284b50] hover:underline"
+        >
+          ← Voltar ao login
+        </button>
+      </div>
+    </section>
+  </main>
 </template>
