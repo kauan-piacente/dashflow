@@ -1,1 +1,9 @@
-ECHO está ativado.
+pandas>=2.2              # Manipulação e limpeza de tabelas de dados (DataFrames)
+numpy>=1.26              # Operações matemáticas e vetoriais usadas pelo pandas e scipy
+scipy>=1.13              # Cálculos estatísticos e testes de correlação (Pearson e Spearman)
+SQLAlchemy>=2.0          # Gerenciamento de conexões e transações com o banco PostgreSQL
+psycopg[binary]>=3.2     # Driver de comunicação com o PostgreSQL
+python-dotenv>=1.0       # Leitura das variáveis de configuração a partir do arquivo .env
+fastapi>=0.115           # Framework web para exposição dos endpoints HTTP do ETL
+uvicorn>=0.30            # Servidor ASGI para execução da API FastAPI
+openpyxl>=3.1            # Leitura de planilhas Excel (.xlsx) via CLI
