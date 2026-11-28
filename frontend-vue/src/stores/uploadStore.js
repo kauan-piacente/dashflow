@@ -2,6 +2,138 @@ import { defineStore } from 'pinia'
 import * as XLSX from 'xlsx'
 import jsPDF from 'jspdf'
 import autoTable from 'jspdf-autotable'
+import api, { extrairMensagemErro } from '../services/api'
+import { useAnalyticsStore } from './analyticsStore'
+
+const COLUNAS_OBRIGATORIAS = [
+  'codigo_cliente',
+  'nome_cliente',
+  'consultor',
+  'segmento',
+  'nivel_cliente',
+  'faturamento_anual',
+  'servicos_contratados',
+  'data_contratacao',
+]
+
+const ALIASES_COLUNAS = {
+  codigo: 'codigo_cliente',
+  codigo_cliente: 'codigo_cliente',
+  codigo_do_cliente: 'codigo_cliente',
+  codigocliente: 'codigo_cliente',
+  nome: 'nome_cliente',
+  nome_cliente: 'nome_cliente',
+  nome_do_cliente: 'nome_cliente',
+  nome_empresa: 'nome_cliente',
+  nomecliente: 'nome_cliente',
+  consultor: 'consultor',
+  segmento: 'segmento',
+  nivel: 'nivel_cliente',
+  nivel_cliente: 'nivel_cliente',
+  nivel_do_cliente: 'nivel_cliente',
+  nivelcliente: 'nivel_cliente',
+  faturamento: 'faturamento_anual',
+  faturamento_anual: 'faturamento_anual',
+  faturamentoanual: 'faturamento_anual',
+  servicos: 'servicos_contratados',
+  servicos_contratados: 'servicos_contratados',
+  servicoscontratados: 'servicos_contratados',
+  data: 'data_contratacao',
+  data_contratacao: 'data_contratacao',
+  data_de_contratacao: 'data_contratacao',
+  datacontratacao: 'data_contratacao',
+  cidade: 'cidade',
+  uf: 'uf',
+  estado: 'uf',
+}
+
+const MAPA_SEGMENTOS = {
+  ind: 'Indústria',
+  industria: 'Indústria',
+  industrial: 'Indústria',
+  com: 'Comércio',
+  comercio: 'Comércio',
+  comercial: 'Comércio',
+  serv: 'Serviços',
+  servico: 'Serviços',
+  servicos: 'Serviços',
+  saude: 'Saúde',
+  edu: 'Educação',
+  educacao: 'Educação',
+  tec: 'Tecnologia',
+  ti: 'Tecnologia',
+  tecnologia: 'Tecnologia',
+}
+
+const PARTICULAS = new Set(['de', 'da', 'do', 'das', 'dos', 'e'])
+
+function normalizarCabecalho(nome) {
+  const semAcento = String(nome || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+  const chave = semAcento
+    .replace(/([a-z0-9])([A-Z])/g, '$1_$2')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+  return ALIASES_COLUNAS[chave] || chave
+}
+
+function normalizarChaveSimples(texto) {
+  return String(texto || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim()
+}
+
+function parseNumero(valor) {
+  if (valor === null || valor === undefined || valor === '') return null
+  if (typeof valor === 'number') return Number.isFinite(valor) ? valor : null
+  let t = String(valor)
+    .replace(/R\$/gi, '')
+    .replace(/\u00a0/g, '')
+    .replace(/\s/g, '')
+  if (!/^-?[0-9.,]+$/.test(t)) return null
+  const temPonto = t.includes('.')
+  const temVirgula = t.includes(',')
+  if (temPonto && temVirgula) {
+    t = t.lastIndexOf(',') > t.lastIndexOf('.') ? t.replace(/\./g, '').replace(',', '.') : t.replace(/,/g, '')
+  } else if (temVirgula) {
+    t = (t.match(/,/g) || []).length > 1 ? t.replace(/,/g, '') : t.replace(',', '.')
+  } else if (temPonto && /^-?\d{1,3}(\.\d{3})+$/.test(t)) {
+    t = t.replace(/\./g, '')
+  }
+  const n = Number(t)
+  return Number.isFinite(n) ? n : null
+}
+
+function formatarDataIso(valor) {
+  if (valor === null || valor === undefined || valor === '') return ''
+  if (valor instanceof Date && !Number.isNaN(valor.getTime())) {
+    const ano = valor.getFullYear()
+    const mes = String(valor.getMonth() + 1).padStart(2, '0')
+    const dia = String(valor.getDate()).padStart(2, '0')
+    return `${ano}-${mes}-${dia}`
+  }
+  const texto = String(valor).trim()
+  const iso = texto.match(/^(\d{4})-(\d{2})-(\d{2})(?:[T ].*)?$/)
+  if (iso) {
+    return `${iso[1]}-${iso[2]}-${iso[3]}`
+  }
+  const br = texto.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/)
+  if (br) {
+    const dia = br[1].padStart(2, '0')
+    const mes = br[2].padStart(2, '0')
+    const ano = br[3]
+    const d = new Date(`${ano}-${mes}-${dia}T00:00:00`)
+    if (!Number.isNaN(d.getTime()) && d.getFullYear() === Number(ano) && d.getMonth() + 1 === Number(mes) && d.getDate() === Number(dia)) {
+      return `${ano}-${mes}-${dia}`
+    }
+  }
+  return ''
+}
 
 export const useUploadStore = defineStore('upload', {
   state: () => ({
@@ -10,8 +142,11 @@ export const useUploadStore = defineStore('upload', {
     etapa: 0,
     mensagem: 'Aguardando anexo do arquivo',
     erro: '',
+    erroEnvio: '',
     errosValidacao: [],
-    processando: false
+    processando: false,
+    enviandoBackend: false,
+    resultadoEtl: null,
   }),
 
   getters: {
@@ -21,25 +156,13 @@ export const useUploadStore = defineStore('upload', {
         return null
       }
 
-      const colunas = Object.keys(state.dados[0] || {}).filter(k => !k.startsWith('_'))
+      const colunas = Object.keys(state.dados[0] || {}).filter((k) => !k.startsWith('_'))
       const totalColunas = colunas.length
 
-      const colunasObrigatorias = [
-        'codigo_cliente',
-        'nome_cliente',
-        'consultor',
-        'segmento',
-        'nivel_cliente',
-        'faturamento_anual',
-        'servicos_contratados',
-        'data_contratacao'
-      ]
-
       const primeiraLinha = state.dados[0] || {}
-      const colunasPresentes = colunasObrigatorias.filter(c => c in primeiraLinha)
-      const colunasAusentes = colunasObrigatorias.filter(c => !(c in primeiraLinha))
+      const colunasPresentes = COLUNAS_OBRIGATORIAS.filter((c) => c in primeiraLinha)
+      const colunasAusentes = COLUNAS_OBRIGATORIAS.filter((c) => !(c in primeiraLinha))
 
-      // Classificação de conflitos
       let conflitosDuplicidade = 0
       let conflitosCamposVazios = 0
       let conflitosNivelInvalido = 0
@@ -52,7 +175,6 @@ export const useUploadStore = defineStore('upload', {
         else if (erro.includes('faturamento') && erro.includes('inválido')) conflitosFaturamentoInvalido++
       }
 
-      // Conflitos por linha
       let linhasComConflito = 0
       for (const reg of state.dados) {
         if (reg._problemas && reg._problemas.length > 0) {
@@ -72,17 +194,15 @@ export const useUploadStore = defineStore('upload', {
       const linhasValidas = Math.max(0, totalLinhas - linhasComConflito)
       const taxaConformidade = totalLinhas > 0 ? (linhasValidas / totalLinhas) * 100 : 100
 
-      // Métricas de faturamento
       const faturamentos = state.dados
-        .map(d => Number(d.faturamento_anual))
-        .filter(f => !Number.isNaN(f) && f >= 0)
+        .map((d) => parseNumero(d.faturamento_anual))
+        .filter((f) => f !== null && f > 0)
 
       const faturamentoTotal = faturamentos.reduce((acc, curr) => acc + curr, 0)
       const faturamentoMedio = faturamentos.length > 0 ? faturamentoTotal / faturamentos.length : 0
       const faturamentoMaximo = faturamentos.length > 0 ? Math.max(...faturamentos) : 0
       const faturamentoMinimo = faturamentos.length > 0 ? Math.min(...faturamentos) : 0
 
-      // Distribuição por nível do cliente
       const contagemNivel = { A: 0, B: 0, C: 0, Outros: 0 }
       for (const reg of state.dados) {
         const n = String(reg.nivel_cliente || '').trim().toUpperCase()
@@ -92,25 +212,22 @@ export const useUploadStore = defineStore('upload', {
         else contagemNivel.Outros++
       }
 
-      // Distribuição por segmento
       const contagemSegmento = {}
       for (const reg of state.dados) {
         const seg = reg.segmento || 'Não informado'
         contagemSegmento[seg] = (contagemSegmento[seg] || 0) + 1
       }
 
-      // Distribuição por estado (UF)
       const contagemUF = {}
       for (const reg of state.dados) {
         const uf = reg.uf || 'Não informado'
         contagemUF[uf] = (contagemUF[uf] || 0) + 1
       }
 
-      // Consultores distintos
       const consultores = new Set(
         state.dados
-          .map(d => d.consultor)
-          .filter(c => c && String(c).trim())
+          .map((d) => d.consultor)
+          .filter((c) => c && String(c).trim())
       )
 
       return {
@@ -123,7 +240,7 @@ export const useUploadStore = defineStore('upload', {
         totalLinhas,
         totalColunas,
         colunas,
-        colunasObrigatoriasEsperadas: colunasObrigatorias.length,
+        colunasObrigatoriasEsperadas: COLUNAS_OBRIGATORIAS.length,
         colunasPresentes: colunasPresentes.length,
         colunasAusentes,
         totalConflitos: state.errosValidacao.length,
@@ -141,9 +258,9 @@ export const useUploadStore = defineStore('upload', {
         contagemNivel,
         contagemSegmento,
         contagemUF,
-        totalConsultores: consultores.size
+        totalConsultores: consultores.size,
       }
-    }
+    },
   },
 
   actions: {
@@ -154,26 +271,18 @@ export const useUploadStore = defineStore('upload', {
         return
       }
 
-      // Verifica a extensão do arquivo
-      const extensao = arquivo.name
-        .split('.')
-        .pop()
-        .toLowerCase()
-
-      if (extensao !== 'xlsx' && extensao !== 'xls') {
-        this.erro = 'Selecione um arquivo Excel (.xlsx ou .xls).'
+      const extensao = arquivo.name.split('.').pop().toLowerCase()
+      if (!['xlsx', 'xls', 'csv'].includes(extensao)) {
+        this.erro = 'Selecione um arquivo Excel (.xlsx, .xls) ou CSV (.csv).'
         return
       }
 
-      // Limite de 10 MB
       const tamanhoMaximo = 10 * 1024 * 1024
-
       if (arquivo.size > tamanhoMaximo) {
         this.erro = 'O arquivo deve possuir no máximo 10 MB.'
         return
       }
 
-      // Arquivo válido
       this.arquivo = arquivo
       this.etapa = 1
       this.mensagem = 'Arquivo selecionado e pronto para processamento.'
@@ -181,215 +290,156 @@ export const useUploadStore = defineStore('upload', {
 
     async processarArquivo() {
       if (!this.arquivo) {
-        this.erro =
-          'Selecione um arquivo antes de iniciar o processamento.'
+        this.erro = 'Selecione um arquivo antes de iniciar o processamento.'
         return
       }
 
       this.processando = true
       this.erro = ''
+      this.erroEnvio = ''
       this.errosValidacao = []
+      this.resultadoEtl = null
 
       try {
-        // Etapa 2 - Captura
         this.etapa = 2
         this.mensagem = 'Capturando dados da planilha...'
-
-        await this.aguardar(700)
-
+        await this.aguardar(350)
         await this.lerPlanilha()
       } catch (erro) {
-        console.error(
-          'Erro durante o processamento:',
-          erro
-        )
-
-        this.erro =
-          erro.message ||
-          'Não foi possível processar a planilha.'
+        console.error('Erro durante o processamento:', erro)
+        this.erro = erro.message || 'Não foi possível processar a planilha.'
       } finally {
         this.processando = false
       }
     },
 
     async lerPlanilha() {
-      // Transforma o arquivo em ArrayBuffer
-      const buffer =
-        await this.arquivo.arrayBuffer()
-
-      // Faz a leitura do Excel
+      const buffer = await this.arquivo.arrayBuffer()
       const workbook = XLSX.read(buffer, {
         type: 'array',
-        cellDates: true
+        cellDates: true,
       })
 
-      // Verifica se existe a aba esperada
-      if (
-        !workbook.SheetNames.includes(
-          'upload_clientes'
-        )
-      ) {
-        throw new Error(
-          'A planilha deve possuir a aba upload_clientes.'
-        )
+      if (!workbook.SheetNames.length) {
+        throw new Error('O arquivo não possui nenhuma aba válida.')
       }
 
-      const planilha =
-        workbook.Sheets['upload_clientes']
+      const nomeAba = workbook.SheetNames.includes('upload_clientes')
+        ? 'upload_clientes'
+        : workbook.SheetNames[0]
 
-      // Converte as linhas da planilha
-      // para objetos JavaScript
-      const dados =
-        XLSX.utils.sheet_to_json(
-          planilha,
-          {
-            defval: null
+      const planilha = workbook.Sheets[nomeAba]
+      const brutos = XLSX.utils.sheet_to_json(planilha, { defval: null })
+
+      if (brutos.length === 0) {
+        throw new Error('A planilha não possui registros.')
+      }
+
+      // Normaliza cabeçalhos para o formato esperado pelo backend e pelo Python
+      this.dados = brutos.map((linha, idx) => {
+        const normalizada = { _numeroLinha: idx + 2 }
+        for (const [chave, valor] of Object.entries(linha)) {
+          const col = normalizarCabecalho(chave)
+          if (col && !(col in normalizada)) {
+            normalizada[col] = valor
           }
-        )
+        }
+        return normalizada
+      })
 
-      if (dados.length === 0) {
-        throw new Error(
-          'A planilha não possui registros.'
-        )
-      }
+      this.mensagem = `${this.dados.length} registros capturados da aba "${nomeAba}".`
+      await this.aguardar(350)
 
-      this.dados = dados
-
-      this.mensagem =
-        `${dados.length} registros capturados.`
-
-      await this.aguardar(700)
-
-      // Etapa 3 - Validação
       this.etapa = 3
-      this.mensagem =
-        'Validando os dados...'
-
-      await this.aguardar(700)
-
+      this.mensagem = 'Validando os dados...'
+      await this.aguardar(350)
       await this.validarDados()
     },
 
     async validarDados() {
       this.errosValidacao = []
+      const primeiraLinha = this.dados[0] || {}
 
-      const colunasObrigatorias = [
-        'codigo_cliente',
-        'nome_cliente',
-        'consultor',
-        'segmento',
-        'nivel_cliente',
-        'faturamento_anual',
-        'servicos_contratados',
-        'data_contratacao'
-      ]
-
-      const primeiraLinha =
-        this.dados[0] || {}
-
-      // Verifica se as colunas existem
-      for (
-        const coluna of colunasObrigatorias
-      ) {
+      for (const coluna of COLUNAS_OBRIGATORIAS) {
         if (!(coluna in primeiraLinha)) {
-          this.errosValidacao.push(
-            `Coluna obrigatória ausente: ${coluna}`
-          )
+          this.errosValidacao.push(`Coluna obrigatória ausente: ${coluna}`)
         }
       }
 
-      const codigosEncontrados =
-        new Set()
+      const codigosEncontrados = new Set()
 
-      // Valida cada registro
-      this.dados.forEach(
-        (registro, index) => {
-          const linha = index + 2
-          registro._problemas = []
+      this.dados.forEach((registro, index) => {
+        const linha = registro._numeroLinha || index + 2
+        registro._problemas = []
 
-          // Campos obrigatórios
-          for (
-            const coluna
-            of colunasObrigatorias
-          ) {
-            const valor =
-              registro[coluna]
-
-            if (
-              valor === null ||
-              valor === undefined ||
-              String(valor).trim() === ''
-            ) {
-              const msg = `Linha ${linha}: ${coluna} é obrigatório.`
-              this.errosValidacao.push(msg)
-              registro._problemas.push(`Campo ${coluna} é obrigatório`)
-            }
-          }
-
-          // Validação do nível
-          const nivel = String(
-            registro.nivel_cliente ?? ''
-          )
-            .trim()
-            .toUpperCase()
-
-          if (
-            nivel &&
-            !['A', 'B', 'C'].includes(
-              nivel
-            )
-          ) {
-            const msg = `Linha ${linha}: nível "${registro.nivel_cliente}" é inválido.`
+        for (const coluna of COLUNAS_OBRIGATORIAS) {
+          const valor = registro[coluna]
+          if (valor === null || valor === undefined || String(valor).trim() === '') {
+            const msg = `Linha ${linha}: ${coluna} é obrigatório.`
             this.errosValidacao.push(msg)
-            registro._problemas.push(`Nível "${registro.nivel_cliente}" inválido`)
+            registro._problemas.push(`Campo ${coluna} é obrigatório`)
           }
+        }
 
-          // Validação do faturamento
-          const faturamento =
-            Number(
-              registro.faturamento_anual
-            )
+        // Validação de segmento contra a lista oficial
+        const segBruto = registro.segmento
+        if (segBruto !== null && segBruto !== undefined && String(segBruto).trim() !== '') {
+          const segOficial = this.padronizarSegmento(segBruto, true)
+          if (!segOficial) {
+            const msg = `Linha ${linha}: segmento "${segBruto}" não reconhecido.`
+            this.errosValidacao.push(msg)
+            registro._problemas.push(`Segmento "${segBruto}" não reconhecido`)
+          }
+        }
 
-          if (
-            registro.faturamento_anual != null &&
-            (
-              Number.isNaN(
-                faturamento
-              ) ||
-              faturamento < 0
-            )
-          ) {
+        // Validação do nível
+        const nivel = String(registro.nivel_cliente ?? '').trim().toUpperCase()
+        if (nivel && !['A', 'B', 'C'].includes(nivel)) {
+          const msg = `Linha ${linha}: nível "${registro.nivel_cliente}" é inválido.`
+          this.errosValidacao.push(msg)
+          registro._problemas.push(`Nível "${registro.nivel_cliente}" inválido`)
+        }
+
+        // Validação do faturamento (suporta R$, ponto de milhar e vírgula decimal)
+        if (registro.faturamento_anual !== null && registro.faturamento_anual !== undefined && String(registro.faturamento_anual).trim() !== '') {
+          const faturamento = parseNumero(registro.faturamento_anual)
+          if (faturamento === null || faturamento <= 0) {
             const msg = `Linha ${linha}: faturamento anual inválido.`
             this.errosValidacao.push(msg)
             registro._problemas.push('Faturamento anual inválido')
           }
+        }
 
-          // Verificação de duplicidade
-          const codigo = String(
-            registro.codigo_cliente ?? ''
-          )
-            .trim()
-            .toUpperCase()
-
-          if (codigo) {
-            if (
-              codigosEncontrados.has(
-                codigo
-              )
-            ) {
-              const msg = `Linha ${linha}: código ${codigo} duplicado.`
-              this.errosValidacao.push(msg)
-              registro._problemas.push(`Código ${codigo} duplicado`)
-            }
-
-            codigosEncontrados.add(
-              codigo
-            )
+        // Validação da data de contratação
+        if (registro.data_contratacao !== null && registro.data_contratacao !== undefined && String(registro.data_contratacao).trim() !== '') {
+          const dataIso = formatarDataIso(registro.data_contratacao)
+          if (!dataIso) {
+            const msg = `Linha ${linha}: data de contratação inválida.`
+            this.errosValidacao.push(msg)
+            registro._problemas.push('Data de contratação inválida')
           }
         }
-      )
 
-      // Etapa 4 - Tratamento (continua mesmo com problemas encontrados na validação)
+        // Validação de UF (se informada)
+        const uf = String(registro.uf ?? '').trim()
+        if (uf && !/^[A-Za-z]{2}$/.test(uf)) {
+          const msg = `Linha ${linha}: UF "${uf}" inválida.`
+          this.errosValidacao.push(msg)
+          registro._problemas.push(`UF "${uf}" inválida`)
+        }
+
+        // Verificação de duplicidade de código
+        const codigo = String(registro.codigo_cliente ?? '').trim().toUpperCase()
+        if (codigo) {
+          if (codigosEncontrados.has(codigo)) {
+            const msg = `Linha ${linha}: código ${codigo} duplicado.`
+            this.errosValidacao.push(msg)
+            registro._problemas.push(`Código ${codigo} duplicado`)
+          }
+          codigosEncontrados.add(codigo)
+        }
+      })
+
       this.etapa = 4
       this.mensagem =
         this.errosValidacao.length > 0
@@ -400,87 +450,101 @@ export const useUploadStore = defineStore('upload', {
     },
 
     async tratarDados() {
-      await this.aguardar(700)
+      await this.aguardar(350)
 
-      this.dados =
-        this.dados.map(
-          registro => ({
-            ...registro,
-            _problemas: registro._problemas || [],
+      this.dados = this.dados.map((registro, index) => {
+        const faturamentoNum = parseNumero(registro.faturamento_anual)
+        const dataIso = formatarDataIso(registro.data_contratacao)
+        return {
+          ...registro,
+          _numeroLinha: registro._numeroLinha || index + 2,
+          _problemas: registro._problemas || [],
+          codigo_cliente:
+            registro.codigo_cliente !== null && registro.codigo_cliente !== undefined
+              ? String(registro.codigo_cliente).trim().toUpperCase()
+              : '',
+          nome_cliente: this.formatarTexto(registro.nome_cliente),
+          consultor: this.formatarTexto(registro.consultor),
+          segmento: this.padronizarSegmento(registro.segmento),
+          nivel_cliente:
+            registro.nivel_cliente !== null && registro.nivel_cliente !== undefined
+              ? String(registro.nivel_cliente).trim().toUpperCase()
+              : '',
+          faturamento_anual: faturamentoNum !== null ? faturamentoNum : (registro.faturamento_anual ?? ''),
+          servicos_contratados: this.tratarServicos(registro.servicos_contratados),
+          data_contratacao: dataIso || (registro.data_contratacao ?? ''),
+          cidade: registro.cidade ? this.formatarTexto(registro.cidade) : '',
+          uf:
+            registro.uf !== null && registro.uf !== undefined
+              ? String(registro.uf).trim().toUpperCase()
+              : '',
+        }
+      })
 
-            codigo_cliente:
-              registro.codigo_cliente !== null && registro.codigo_cliente !== undefined
-                ? String(
-                    registro.codigo_cliente
-                  )
-                    .trim()
-                    .toUpperCase()
-                : '',
+      // Envia automaticamente as linhas válidas para o Backend Java -> ETL Python
+      await this.enviarParaBackend()
+    },
 
-            nome_cliente:
-              this.formatarTexto(
-                registro.nome_cliente
-              ),
+    async enviarParaBackend() {
+      const linhasValidas = this.dados.filter((reg) => !reg._problemas || reg._problemas.length === 0)
+      const descartadas = this.dados.length - linhasValidas.length
 
-            consultor:
-              this.formatarTexto(
-                registro.consultor
-              ),
+      if (linhasValidas.length === 0) {
+        this.etapa = 5
+        this.erroEnvio = 'Nenhuma linha válida para enviar ao servidor. Corrija os erros na planilha e tente novamente.'
+        this.mensagem = `${this.dados.length} registros verificados, porém nenhum está válido para análise.`
+        return
+      }
 
-            segmento:
-              this.padronizarSegmento(
-                registro.segmento
-              ),
+      this.enviandoBackend = true
+      this.erroEnvio = ''
+      this.mensagem = `Enviando ${linhasValidas.length} registro(s) válido(s) para análise em Python...`
 
-            nivel_cliente:
-              registro.nivel_cliente !== null && registro.nivel_cliente !== undefined
-                ? String(
-                    registro.nivel_cliente
-                  )
-                    .trim()
-                    .toUpperCase()
-                : '',
+      try {
+        const payload = {
+          arquivoNome: this.arquivo?.name || 'planilha.xlsx',
+          descartadas,
+          linhas: linhasValidas.map((reg) => ({
+            numeroLinha: reg._numeroLinha,
+            codigoCliente: reg.codigo_cliente,
+            nomeCliente: reg.nome_cliente,
+            consultor: reg.consultor,
+            segmento: reg.segmento,
+            nivelCliente: reg.nivel_cliente,
+            faturamentoAnual:
+              typeof reg.faturamento_anual === 'number'
+                ? reg.faturamento_anual.toFixed(2)
+                : String(reg.faturamento_anual ?? ''),
+            servicosContratados: Array.isArray(reg.servicos_contratados)
+              ? reg.servicos_contratados.join('; ')
+              : String(reg.servicos_contratados ?? ''),
+            dataContratacao: formatarDataIso(reg.data_contratacao) || String(reg.data_contratacao ?? ''),
+            cidade: reg.cidade || '',
+            uf: reg.uf || '',
+          })),
+        }
 
-            faturamento_anual:
-              registro.faturamento_anual !== null &&
-              registro.faturamento_anual !== undefined &&
-              !Number.isNaN(Number(registro.faturamento_anual))
-                ? Number(
-                    registro.faturamento_anual
-                  )
-                : (registro.faturamento_anual ?? ''),
+        const { data } = await api.post('/uploads/validadas', payload)
+        this.resultadoEtl = data
+        this.etapa = 5
 
-            servicos_contratados:
-              this.tratarServicos(
-                registro.servicos_contratados
-              ),
+        // Atualiza imediatamente a store global de análises para Dashboard, Insights e Histórico
+        const analyticsStore = useAnalyticsStore()
+        analyticsStore.definirLoteAtual(data)
+        analyticsStore.carregarLotes()
 
-            cidade:
-              registro.cidade
-                ? this.formatarTexto(
-                    registro.cidade
-                  )
-                : '',
-
-            uf:
-              registro.uf !== null && registro.uf !== undefined
-                ? String(registro.uf)
-                    .trim()
-                    .toUpperCase()
-                : ''
-          })
+        const qtdAnalisados = data.linhasValidas ?? linhasValidas.length
+        const loteTexto = data.loteId ? ` (Lote #${data.loteId})` : ''
+        this.mensagem = `${qtdAnalisados} registros processados e analisados com sucesso${loteTexto}.`
+      } catch (erro) {
+        this.etapa = 5
+        this.erroEnvio = extrairMensagemErro(
+          erro,
+          'Os dados foram validados localmente, mas não foi possível concluir o envio ao backend/Python.'
         )
-
-      // Etapa 5 - Finalizado / Visualização
-      this.etapa = 5
-
-      if (this.errosValidacao.length > 0) {
-        this.erro = ''
-        this.mensagem = `${this.dados.length} registros processados com ${this.errosValidacao.length} problema(s) encontrado(s).`
-      } else {
-        this.erro = ''
-        this.mensagem =
-          `${this.dados.length} registros processados com sucesso.`
+        this.mensagem = 'Validação local concluída com falha no envio ao servidor de análise.'
+      } finally {
+        this.enviandoBackend = false
       }
     },
 
@@ -492,31 +556,28 @@ export const useUploadStore = defineStore('upload', {
       const doc = new jsPDF({
         orientation: 'landscape',
         unit: 'mm',
-        format: 'a4'
+        format: 'a4',
       })
 
       const pageWidth = doc.internal.pageSize.getWidth()
       const pageHeight = doc.internal.pageSize.getHeight()
 
-      // Título do relatório
       doc.setFont('helvetica', 'bold')
       doc.setFontSize(15)
       doc.setTextColor(33, 37, 41)
-      doc.text('Relatório de Processamento do Arquivo', 14, 16)
+      doc.text('Relatório de Processamento e Análise — Dashflow', 14, 16)
 
-      // Linha divisória simples
       doc.setDrawColor(210, 215, 220)
       doc.setLineWidth(0.3)
       doc.line(14, 20, pageWidth - 14, 20)
 
-      // Estatísticas básicas do arquivo
       const dataHora = new Date().toLocaleString('pt-BR')
       const totalLinhas = this.dados.length
-      const colunas = Object.keys(this.dados[0] || {}).filter(k => !k.startsWith('_'))
+      const colunas = Object.keys(this.dados[0] || {}).filter((k) => !k.startsWith('_'))
       const totalConflitos = this.errosValidacao?.length || 0
 
       let linhasComProblema = 0
-      this.dados.forEach(reg => {
+      this.dados.forEach((reg) => {
         if (reg._problemas && reg._problemas.length > 0) {
           linhasComProblema++
         }
@@ -528,20 +589,22 @@ export const useUploadStore = defineStore('upload', {
           { content: 'Arquivo:', styles: { fontStyle: 'bold' } },
           this.arquivo?.name || 'arquivo.xlsx',
           { content: 'Total de linhas lidas:', styles: { fontStyle: 'bold' } },
-          String(totalLinhas)
+          String(totalLinhas),
         ],
         [
           { content: 'Data da importação:', styles: { fontStyle: 'bold' } },
           dataHora,
           { content: 'Linhas sem problemas:', styles: { fontStyle: 'bold' } },
-          `${linhasValidas} de ${totalLinhas}`
+          `${linhasValidas} de ${totalLinhas}`,
         ],
         [
-          { content: 'Colunas carregadas:', styles: { fontStyle: 'bold' } },
-          `${colunas.length} (${colunas.join(', ')})`,
+          { content: 'Status ETL (Python):', styles: { fontStyle: 'bold' } },
+          this.resultadoEtl?.loteId
+            ? `Processado — Lote #${this.resultadoEtl.loteId}`
+            : 'Somente validação local',
           { content: 'Conflitos / problemas:', styles: { fontStyle: 'bold' } },
-          totalConflitos > 0 ? `${totalConflitos} em ${linhasComProblema} linha(s)` : 'Nenhum'
-        ]
+          totalConflitos > 0 ? `${totalConflitos} em ${linhasComProblema} linha(s)` : 'Nenhum',
+        ],
       ]
 
       autoTable(doc, {
@@ -552,20 +615,42 @@ export const useUploadStore = defineStore('upload', {
         styles: {
           fontSize: 8.5,
           cellPadding: 1.5,
-          textColor: [45, 50, 55]
+          textColor: [45, 50, 55],
         },
         columnStyles: {
           0: { width: 38 },
           1: { width: 110 },
           2: { width: 44 },
-          3: { width: 'auto' }
-        }
+          3: { width: 'auto' },
+        },
       })
 
       let currentY = doc.lastAutoTable.finalY + 6
 
-      // Tabela de Conflitos (se houver)
+      // Insights gerados pelo Python (se disponíveis)
+      const insightsPython = this.resultadoEtl?.estatisticas?.insights || []
+      if (insightsPython.length > 0) {
+        doc.setFont('helvetica', 'bold')
+        doc.setFontSize(10.5)
+        doc.setTextColor(33, 37, 41)
+        doc.text('Insights Estatísticos (Python)', 14, currentY)
+
+        autoTable(doc, {
+          startY: currentY + 2.5,
+          margin: { left: 14, right: 14 },
+          body: insightsPython.map((frase, idx) => [idx + 1, frase]),
+          theme: 'grid',
+          styles: { fontSize: 7.5, cellPadding: 2, textColor: [45, 50, 55], lineColor: [225, 230, 235] },
+          columnStyles: { 0: { width: 10, halign: 'center' }, 1: { width: 'auto' } },
+        })
+        currentY = doc.lastAutoTable.finalY + 8
+      }
+
       if (totalConflitos > 0) {
+        if (currentY > pageHeight - 45) {
+          doc.addPage()
+          currentY = 16
+        }
         doc.setFont('helvetica', 'bold')
         doc.setFontSize(10.5)
         doc.setTextColor(33, 37, 41)
@@ -574,12 +659,8 @@ export const useUploadStore = defineStore('upload', {
         const conflitosBody = []
         this.dados.forEach((reg, index) => {
           if (reg._problemas && reg._problemas.length > 0) {
-            reg._problemas.forEach(prob => {
-              conflitosBody.push([
-                index + 2,
-                reg.codigo_cliente || '—',
-                prob
-              ])
+            reg._problemas.forEach((prob) => {
+              conflitosBody.push([reg._numeroLinha || index + 2, reg.codigo_cliente || '—', prob])
             })
           }
         })
@@ -602,31 +683,29 @@ export const useUploadStore = defineStore('upload', {
             fontStyle: 'bold',
             fontSize: 7.5,
             cellPadding: 2,
-            lineColor: [215, 220, 225]
+            lineColor: [215, 220, 225],
           },
           styles: {
             fontSize: 7.5,
             cellPadding: 2,
             textColor: [50, 50, 50],
-            lineColor: [225, 230, 235]
+            lineColor: [225, 230, 235],
           },
           columnStyles: {
             0: { width: 16, halign: 'center' },
             1: { width: 30 },
-            2: { width: 'auto' }
-          }
+            2: { width: 'auto' },
+          },
         })
 
         currentY = doc.lastAutoTable.finalY + 8
       }
 
-      // Se restar pouco espaço na folha, inicia a tabela de dados na próxima página
       if (currentY > pageHeight - 45) {
         doc.addPage()
         currentY = 16
       }
 
-      // Tabela de Dados Processados
       doc.setFont('helvetica', 'bold')
       doc.setFontSize(10.5)
       doc.setTextColor(33, 37, 41)
@@ -641,11 +720,11 @@ export const useUploadStore = defineStore('upload', {
         registro.nivel_cliente || '—',
         typeof registro.faturamento_anual === 'number'
           ? registro.faturamento_anual.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
-          : (registro.faturamento_anual || '—'),
+          : registro.faturamento_anual || '—',
         Array.isArray(registro.servicos_contratados)
           ? registro.servicos_contratados.join(', ')
-          : (registro.servicos_contratados || '—'),
-        [registro.cidade, registro.uf].filter(Boolean).join('/') || '—'
+          : registro.servicos_contratados || '—',
+        [registro.cidade, registro.uf].filter(Boolean).join('/') || '—',
       ])
 
       autoTable(doc, {
@@ -660,16 +739,16 @@ export const useUploadStore = defineStore('upload', {
           fontStyle: 'bold',
           fontSize: 7.5,
           cellPadding: 2.5,
-          lineColor: [210, 215, 220]
+          lineColor: [210, 215, 220],
         },
         styles: {
           fontSize: 7.5,
           cellPadding: 2,
           textColor: [45, 50, 55],
-          lineColor: [230, 232, 235]
+          lineColor: [230, 232, 235],
         },
         alternateRowStyles: {
-          fillColor: [250, 251, 252]
+          fillColor: [250, 251, 252],
         },
         columnStyles: {
           0: { width: 10, halign: 'center' },
@@ -680,11 +759,10 @@ export const useUploadStore = defineStore('upload', {
           5: { width: 14, halign: 'center' },
           6: { width: 32, halign: 'right' },
           7: { width: 45 },
-          8: { width: 30 }
-        }
+          8: { width: 30 },
+        },
       })
 
-      // Numeração de páginas no rodapé
       const totalPaginas = doc.getNumberOfPages()
       for (let i = 1; i <= totalPaginas; i++) {
         doc.setPage(i)
@@ -694,104 +772,55 @@ export const useUploadStore = defineStore('upload', {
         doc.text(`Página ${i} de ${totalPaginas}`, pageWidth - 14, pageHeight - 6, { align: 'right' })
       }
 
-      const nomeBase = this.arquivo?.name
-        ? this.arquivo.name.replace(/\.[^/.]+$/, '')
-        : 'dados'
-      const nomeArquivo = `relatorio_${nomeBase}.pdf`
-
-      doc.save(nomeArquivo)
+      const nomeBase = this.arquivo?.name ? this.arquivo.name.replace(/\.[^/.]+$/, '') : 'dados'
+      doc.save(`relatorio_${nomeBase}.pdf`)
     },
 
     formatarTexto(valor) {
-      if (!valor) {
-        return ''
-      }
-
-      return String(valor)
-        .trim()
+      if (!valor) return ''
+      const limpo = String(valor).trim().replace(/\s+/g, ' ')
+      if (!limpo) return ''
+      return limpo
         .toLowerCase()
-        .replace(
-          /\b\w/g,
-          letra =>
-            letra.toUpperCase()
+        .split(' ')
+        .map((palavra, i) =>
+          i > 0 && PARTICULAS.has(palavra)
+            ? palavra
+            : palavra.charAt(0).toUpperCase() + palavra.slice(1)
         )
+        .join(' ')
     },
 
-    padronizarSegmento(
-      segmento
-    ) {
-      if (!segmento) {
-        return ''
-      }
-
-      const valor =
-        String(segmento)
-          .trim()
-          .toLowerCase()
-          .normalize('NFD')
-          .replace(
-            /[\u0300-\u036f]/g,
-            ''
-          )
-
-      const segmentos = {
-        'ind.': 'Indústria',
-        'industria': 'Indústria',
-        'comercio': 'Comércio',
-        'servico': 'Serviços',
-        'servicos': 'Serviços',
-        'saude': 'Saúde',
-        'educacao': 'Educação',
-        'tecnologia': 'Tecnologia'
-      }
-
-      return (
-        segmentos[valor] ||
-        this.formatarTexto(
-          segmento
-        )
-      )
+    padronizarSegmento(segmento, estrito = false) {
+      if (!segmento) return ''
+      const chave = normalizarChaveSimples(segmento)
+      if (MAPA_SEGMENTOS[chave]) return MAPA_SEGMENTOS[chave]
+      return estrito ? '' : this.formatarTexto(segmento)
     },
 
-    tratarServicos(
-      servicos
-    ) {
-      if (!servicos) {
-        return []
-      }
-
+    tratarServicos(servicos) {
+      if (!servicos) return []
       return String(servicos)
-        .split(';')
-        .map(
-          servico =>
-            servico.trim()
-        )
-        .filter(
-          servico =>
-            servico !== ''
-        )
+        .split(/[;,]/)
+        .map((s) => s.trim())
+        .filter((s) => s !== '')
     },
 
     aguardar(tempo) {
-      return new Promise(
-        resolve => {
-          setTimeout(
-            resolve,
-            tempo
-          )
-        }
-      )
+      return new Promise((resolve) => setTimeout(resolve, tempo))
     },
 
     limparArquivo() {
       this.arquivo = null
       this.dados = []
       this.etapa = 0
-      this.mensagem =
-        'Aguardando anexo do arquivo'
+      this.mensagem = 'Aguardando anexo do arquivo'
       this.erro = ''
+      this.erroEnvio = ''
       this.errosValidacao = []
       this.processando = false
-    }
-  }
+      this.enviandoBackend = false
+      this.resultadoEtl = null
+    },
+  },
 })
