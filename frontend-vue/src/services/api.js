@@ -35,14 +35,34 @@ function ehHtml(texto) {
   return /^\s*</.test(texto) || /<(!doctype|html|head|body)\b/i.test(texto)
 }
 
+function ehRotaAuthPublica(url = '') {
+  return (
+    url.includes('/auth/login') ||
+    url.includes('/auth/cadastro') ||
+    url.includes('/auth/esqueci-senha') ||
+    url.includes('/auth/redefinir-senha')
+  )
+}
+
+function resolverBaseUrlApi() {
+  const bruto = (import.meta.env.VITE_API_URL || '').trim()
+  if (!bruto) return '/api'
+  const semBarraFinal = bruto.replace(/\/+$/, '')
+  return semBarraFinal.endsWith('/api') ? semBarraFinal : `${semBarraFinal}/api`
+}
+
 function mensagemPorStatus(status, url = '') {
   switch (status) {
     case 400:
       return 'Verifique os dados informados e tente novamente.'
     case 401:
-      return url.includes('/auth/login')
-        ? 'E-mail ou senha incorretos.'
-        : 'Sua sessão expirou ou o acesso não foi autorizado. Faça login novamente.'
+      if (url.includes('/auth/login')) {
+        return 'E-mail ou senha incorretos.'
+      }
+      if (ehRotaAuthPublica(url)) {
+        return 'Não foi possível autorizar esta solicitação no servidor. Tente novamente em instantes.'
+      }
+      return 'Sua sessão expirou ou o acesso não foi autorizado. Faça login novamente.'
     case 403:
       return 'Você não tem permissão para realizar esta ação.'
     case 404:
@@ -105,7 +125,7 @@ export function extrairMensagemErro(erro, padrao = 'Ocorreu um erro ao comunicar
 }
 
 const api = axios.create({
-  baseURL: import.meta.env.VITE_API_URL || '/api',
+  baseURL: resolverBaseUrlApi(),
   timeout: 300000,
   headers: {
     'Content-Type': 'application/json',
@@ -114,7 +134,7 @@ const api = axios.create({
 
 api.interceptors.request.use((config) => {
   const token = obterTokenSalvo()
-  if (token) {
+  if (token && !ehRotaAuthPublica(config.url || '')) {
     config.headers.Authorization = `Bearer ${token}`
   }
   return config
@@ -125,13 +145,8 @@ api.interceptors.response.use(
   (error) => {
     const status = error.response?.status
     const url = error.config?.url || ''
-    const ehRotaAuthPublica =
-      url.includes('/auth/login') ||
-      url.includes('/auth/cadastro') ||
-      url.includes('/auth/esqueci-senha') ||
-      url.includes('/auth/redefinir-senha')
 
-    if (status === 401 && !ehRotaAuthPublica) {
+    if (status === 401 && !ehRotaAuthPublica(url)) {
       limparSessao()
       if (window.location.pathname !== '/login') {
         window.location.assign('/login')
