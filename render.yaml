@@ -1,0 +1,58 @@
+services:
+  - type: web
+    name: dashflow-analytics
+    runtime: python
+    plan: free
+    rootDir: analytics-python
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn api:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /saude
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.11.11
+      - key: DB_HOST
+        sync: false
+      - key: DB_PORT
+        value: "5432"
+      - key: DB_NAME
+        sync: false
+      - key: DB_USER
+        sync: false
+      - key: DB_PASSWORD
+        sync: false
+      - key: DB_SSLMODE
+        value: require
+      - key: ETL_API_KEY
+        generateValue: true
+
+  - type: web
+    name: dashflow-backend
+    runtime: docker
+    plan: free
+    rootDir: backend-java
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /api/public
+    envVars:
+      - key: DB_URL
+        sync: false
+      - key: DB_USER
+        sync: false
+      - key: DB_PASSWORD
+        sync: false
+      - key: JWT_SECRET
+        sync: false
+      - key: CORS_ORIGINS
+        sync: false
+      - key: ADMIN_EMAIL
+        value: admin@datawise.local
+      - key: ADMIN_SENHA
+        sync: false
+      - key: EXPOR_CODIGO_RECUPERACAO
+        value: "false"
+      - key: ETL_URL
+        sync: false
+      - key: ETL_KEY
+        fromService:
+          type: web
+          name: dashflow-analytics
+          envVarKey: ETL_API_KEY
