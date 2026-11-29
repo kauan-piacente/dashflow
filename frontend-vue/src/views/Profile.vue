@@ -1,14 +1,18 @@
 <script setup>
 import { onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
+import PasswordInput from '../components/PasswordInput.vue'
+import ProfileSkeleton from '../components/skeletons/ProfileSkeleton.vue'
 import { useAuthStore } from '../stores/authStore'
 import { useAnalyticsStore } from '../stores/analyticsStore'
 import { useUploadStore } from '../stores/uploadStore'
+import { useUiStore } from '../stores/uiStore'
 
 const router = useRouter()
 const authStore = useAuthStore()
 const analyticsStore = useAnalyticsStore()
 const uploadStore = useUploadStore()
+const uiStore = useUiStore()
 
 const profile = reactive({
   name: authStore.usuario?.nome || '',
@@ -22,6 +26,7 @@ const password = reactive({
   confirm: '',
 })
 
+const carregandoInicial = ref(!authStore.usuario)
 const profileMessage = ref('')
 const profileError = ref('')
 const passwordMessage = ref('')
@@ -33,17 +38,37 @@ const inputClass =
   'h-11 w-full rounded-lg border border-[#d4dfda] bg-[#fbfcf9] px-3 text-sm text-[#203941] outline-none placeholder:text-sm placeholder:text-[#9aa8a5] focus:border-[#638b89] focus:ring-2 focus:ring-[#638b89]/20'
 
 onMounted(async () => {
-  const dados = await authStore.carregarPerfil()
-  if (dados) {
-    profile.name = dados.nome || ''
-    profile.phone = dados.telefone || ''
-    profile.email = dados.email || ''
+  try {
+    const dados = await authStore.carregarPerfil()
+    if (dados) {
+      profile.name = dados.nome || ''
+      profile.phone = dados.telefone || ''
+      profile.email = dados.email || ''
+    }
+  } finally {
+    carregandoInicial.value = false
   }
 })
 
 async function saveProfile() {
   profileMessage.value = ''
   profileError.value = ''
+
+  const emailAtual = (authStore.usuario?.email || '').trim().toLowerCase()
+  const novoEmail = profile.email.trim().toLowerCase()
+
+  if (emailAtual && novoEmail !== emailAtual) {
+    const confirmado = await uiStore.confirmar({
+      titulo: 'Alterar e-mail de acesso',
+      mensagem: 'Ao salvar um novo e-mail, seus próximos acessos deverão ser feitos com o novo endereço.',
+      detalhe: `Novo e-mail: ${novoEmail}`,
+      textoConfirmar: 'Salvar alteração',
+      textoCancelar: 'Cancelar',
+      variante: 'warning',
+    })
+    if (!confirmado) return
+  }
+
   salvandoPerfil.value = true
   try {
     await authStore.atualizarPerfil({
@@ -52,6 +77,11 @@ async function saveProfile() {
       telefone: profile.phone,
     })
     profileMessage.value = 'Dados atualizados com sucesso.'
+    uiStore.mostrarToast({
+      tipo: 'success',
+      titulo: 'Perfil atualizado',
+      mensagem: 'Suas informações foram salvas.',
+    })
     setTimeout(() => (profileMessage.value = ''), 4000)
   } catch (e) {
     profileError.value = e.message || 'Erro ao atualizar perfil.'
@@ -73,6 +103,15 @@ async function changePassword() {
     return
   }
 
+  const confirmado = await uiStore.confirmar({
+    titulo: 'Alterar senha da conta',
+    mensagem: 'Tem certeza de que deseja atualizar sua senha de acesso?',
+    textoConfirmar: 'Atualizar senha',
+    textoCancelar: 'Cancelar',
+    variante: 'warning',
+  })
+  if (!confirmado) return
+
   salvandoSenha.value = true
   try {
     const resp = await authStore.alterarSenha({
@@ -83,6 +122,11 @@ async function changePassword() {
     password.next = ''
     password.confirm = ''
     passwordMessage.value = resp?.mensagem || 'Senha alterada com sucesso.'
+    uiStore.mostrarToast({
+      tipo: 'success',
+      titulo: 'Senha atualizada',
+      mensagem: passwordMessage.value,
+    })
     setTimeout(() => (passwordMessage.value = ''), 4000)
   } catch (e) {
     passwordError.value = e.message || 'Erro ao alterar senha.'
@@ -91,20 +135,33 @@ async function changePassword() {
   }
 }
 
-function logout() {
+async function logout() {
+  const confirmado = await uiStore.confirmar({
+    titulo: 'Sair da conta',
+    mensagem: 'Deseja realmente encerrar sua sessão neste dispositivo?',
+    textoConfirmar: 'Sair',
+    textoCancelar: 'Continuar conectado',
+    variante: 'warning',
+  })
+  if (!confirmado) return
+
   authStore.logout()
   analyticsStore.limpar()
   uploadStore.limparArquivo()
+  uiStore.mostrarToast({
+    tipo: 'info',
+    mensagem: 'Sua sessão foi encerrada com segurança.',
+  })
   router.push('/login')
 }
 </script>
 
 <template>
-  <main class="min-h-dvh bg-white text-[#233f47]">
-    <div class="mx-auto w-full max-w-2xl px-5 pb-12 pt-6 sm:px-8 sm:pt-8">
-      <nav class="mb-8 flex items-center justify-between">
+  <main class="min-h-[calc(100dvh-72px)] bg-white text-[#233f47]">
+    <div class="mx-auto w-full max-w-2xl px-4 pb-10 pt-5 sm:px-8 sm:pt-7">
+      <nav class="mb-6 flex items-center justify-between sm:mb-8">
         <RouterLink
-          class="inline-flex items-center gap-2 text-xs text-[#557174] no-underline transition-colors hover:text-[#233f47]"
+          class="inline-flex min-h-9 items-center gap-2 text-xs font-medium text-[#557174] no-underline transition-colors hover:text-[#233f47]"
           to="/dashboard"
         >
           <span class="text-base" aria-hidden="true">←</span>
@@ -114,20 +171,22 @@ function logout() {
 
       <header class="mb-6">
         <p class="mb-2 text-[0.58rem] font-bold tracking-[0.14em] text-[#6b8b8a]">MINHA CONTA</p>
-        <h1 class="text-3xl font-extrabold tracking-tight text-[#284b50] sm:text-4xl">Perfil</h1>
+        <h1 class="text-2xl font-extrabold tracking-tight text-[#284b50] sm:text-4xl">Perfil</h1>
         <p class="mt-2 text-sm text-[#6c7e7d]">Mantenha seus dados de acesso atualizados.</p>
       </header>
 
-      <div class="flex flex-col gap-6">
+      <ProfileSkeleton v-if="carregandoInicial" />
+
+      <div v-else class="flex flex-col gap-6">
         <!-- Dados pessoais -->
         <form
-          class="w-full rounded-2xl border border-[#dfe7e1] bg-white p-6 shadow-[0_18px_50px_rgba(40,75,80,0.08)] sm:p-8"
+          class="w-full rounded-2xl border border-[#dfe7e1] bg-white p-5 shadow-[0_18px_50px_rgba(40,75,80,0.08)] sm:p-8"
           @submit.prevent="saveProfile"
         >
-          <div class="mb-6 flex items-start justify-between gap-4">
+          <div class="mb-6 flex flex-wrap items-start justify-between gap-3">
             <div>
               <p class="mb-2 text-[0.58rem] font-bold tracking-[0.14em] text-[#6b8b8a]">DADOS PESSOAIS</p>
-              <h2 class="text-2xl font-semibold text-[#233f47]">Suas informações</h2>
+              <h2 class="text-xl font-semibold text-[#233f47] sm:text-2xl">Suas informações</h2>
               <p class="mt-1.5 text-sm text-[#718281]">Esses dados são usados para identificar sua conta.</p>
             </div>
             <span
@@ -208,24 +267,22 @@ function logout() {
 
         <!-- Alterar senha -->
         <form
-          class="w-full rounded-2xl border border-[#dfe7e1] bg-white p-6 shadow-[0_18px_50px_rgba(40,75,80,0.08)] sm:p-8"
+          class="w-full rounded-2xl border border-[#dfe7e1] bg-white p-5 shadow-[0_18px_50px_rgba(40,75,80,0.08)] sm:p-8"
           @submit.prevent="changePassword"
         >
           <div class="mb-6">
             <p class="mb-2 text-[0.58rem] font-bold tracking-[0.14em] text-[#6b8b8a]">SEGURANÇA</p>
-            <h2 class="text-2xl font-semibold text-[#233f47]">Alterar senha</h2>
+            <h2 class="text-xl font-semibold text-[#233f47] sm:text-2xl">Alterar senha</h2>
             <p class="mt-1.5 text-sm text-[#718281]">Use de 8 a 72 caracteres com letras e números.</p>
           </div>
 
           <div class="grid grid-cols-1 gap-x-5 gap-y-4 sm:grid-cols-2">
             <div class="sm:col-span-2">
               <label class="mb-1.5 block text-xs font-bold text-[#3d5558]" for="current-password">SENHA ATUAL</label>
-              <input
+              <PasswordInput
                 id="current-password"
                 v-model="password.current"
-                :class="inputClass"
                 name="current-password"
-                type="password"
                 autocomplete="current-password"
                 placeholder="Digite sua senha atual"
                 required
@@ -234,30 +291,26 @@ function logout() {
 
             <div>
               <label class="mb-1.5 block text-xs font-bold text-[#3d5558]" for="new-password">NOVA SENHA</label>
-              <input
+              <PasswordInput
                 id="new-password"
                 v-model="password.next"
-                :class="inputClass"
                 name="new-password"
-                type="password"
                 autocomplete="new-password"
                 placeholder="Crie uma nova senha"
-                minlength="8"
+                :minlength="8"
                 required
               />
             </div>
 
             <div>
               <label class="mb-1.5 block text-xs font-bold text-[#3d5558]" for="confirm-password">CONFIRMAR NOVA SENHA</label>
-              <input
+              <PasswordInput
                 id="confirm-password"
                 v-model="password.confirm"
-                :class="inputClass"
                 name="confirm-password"
-                type="password"
                 autocomplete="new-password"
                 placeholder="Repita a nova senha"
-                minlength="8"
+                :minlength="8"
                 required
               />
             </div>
@@ -290,14 +343,14 @@ function logout() {
 
         <!-- Sair da conta -->
         <section
-          class="flex w-full flex-col gap-4 rounded-2xl border border-[#dfe7e1] bg-white p-6 sm:flex-row sm:items-center sm:justify-between sm:p-8"
+          class="flex w-full flex-col gap-4 rounded-2xl border border-[#dfe7e1] bg-white p-5 sm:flex-row sm:items-center sm:justify-between sm:p-8"
         >
           <div>
             <h2 class="text-lg font-semibold text-[#233f47]">Sair da conta</h2>
             <p class="mt-1 text-sm text-[#718281]">Encerre sua sessão neste dispositivo.</p>
           </div>
           <button
-            class="h-11 shrink-0 cursor-pointer rounded-lg border border-[#d4dfda] bg-white px-5 text-sm font-bold text-[#284b50] transition duration-200 hover:bg-[#f7f8f3]"
+            class="h-11 w-full shrink-0 cursor-pointer rounded-lg border border-[#d4dfda] bg-white px-5 text-sm font-bold text-[#284b50] transition duration-200 hover:bg-[#f7f8f3] sm:w-auto"
             type="button"
             @click="logout"
           >

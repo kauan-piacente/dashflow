@@ -1,10 +1,13 @@
 <script setup>
-import { reactive, ref } from 'vue'
+import { computed, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
+import PasswordInput from '../components/PasswordInput.vue'
 import { useAuthStore } from '../stores/authStore'
+import { useUiStore } from '../stores/uiStore'
 
 const router = useRouter()
 const authStore = useAuthStore()
+const uiStore = useUiStore()
 
 const form = reactive({
   nome: '',
@@ -15,6 +18,12 @@ const form = reactive({
 
 const erro = ref('')
 const sucesso = ref('')
+
+const requisitosSenha = computed(() => [
+  { ok: form.senha.length >= 8 && form.senha.length <= 72, texto: '8+ caracteres' },
+  { ok: /[A-Za-z]/.test(form.senha), texto: '1 letra' },
+  { ok: /\d/.test(form.senha), texto: '1 número' },
+])
 
 async function registrar() {
   erro.value = ''
@@ -34,6 +43,11 @@ async function registrar() {
     })
 
     if (criado.status === 'APROVADO') {
+      uiStore.mostrarToast({
+        tipo: 'success',
+        titulo: 'Conta criada',
+        mensagem: 'Cadastro realizado com sucesso!',
+      })
       router.push('/dashboard')
     } else {
       sucesso.value = 'Cadastro realizado! Aguarde a aprovação do administrador para acessar.'
@@ -45,18 +59,22 @@ async function registrar() {
 </script>
 
 <template>
-  <main class="relative flex min-h-dvh items-center justify-center overflow-hidden bg-[#f7f8f3] px-5 py-6 text-[#233f47] sm:px-8">
-    <RouterLink
-      class="absolute left-6 top-6 inline-flex items-center gap-2 text-xs text-[#557174] no-underline transition-colors hover:text-[#233f47] sm:left-10 sm:top-8"
-      to="/"
-    >
-      <span class="text-base transition-transform duration-200 hover:-translate-x-1" aria-hidden="true">←</span>
-      Voltar para a home
-    </RouterLink>
+  <main class="flex min-h-dvh flex-col items-center bg-[#f7f8f3] text-[#233f47]">
+    <nav class="flex w-full max-w-5xl items-center justify-between px-5 pt-5 sm:px-10 sm:pt-7" aria-label="Navegação auxiliar">
+      <RouterLink
+        class="inline-flex min-h-10 items-center gap-2 text-xs font-medium text-[#557174] no-underline transition-colors hover:text-[#233f47]"
+        to="/"
+      >
+        <span class="text-base" aria-hidden="true">←</span>
+        Voltar para a home
+      </RouterLink>
+    </nav>
 
-    <section class="w-full max-w-2xl">
+    <section class="flex w-full max-w-2xl flex-1 flex-col justify-center px-4 pb-10 pt-3 sm:px-8 sm:pt-4">
       <div class="mb-5 text-center">
-        <h1 class="text-4xl font-extrabold tracking-tight text-[#284b50] sm:text-5xl">Dashflow</h1>
+        <h1 class="font-baloo text-4xl font-extrabold leading-none tracking-tight text-[#284b50] sm:text-5xl">
+          Dashflow
+        </h1>
         <p class="mt-2 text-sm text-[#6c7e7d]">Comece a transformar seus dados em decisões.</p>
       </div>
 
@@ -114,17 +132,26 @@ async function registrar() {
 
           <div>
             <label class="mb-1.5 block text-xs font-bold text-[#3d5558]" for="password">SENHA</label>
-            <input
+            <PasswordInput
               id="password"
               v-model="form.senha"
-              class="h-11 w-full rounded-lg border border-[#d4dfda] bg-[#fbfcf9] px-3 text-sm text-[#203941] outline-none placeholder:text-sm placeholder:text-[#9aa8a5] focus:border-[#638b89] focus:ring-2 focus:ring-[#638b89]/20"
               name="password"
-              type="password"
               autocomplete="new-password"
               placeholder="Mín. 8 caracteres (letras e números)"
-              minlength="8"
+              :minlength="8"
               required
             />
+            <div v-if="form.senha" class="mt-2 flex flex-wrap gap-1.5" aria-live="polite">
+              <span
+                v-for="req in requisitosSenha"
+                :key="req.texto"
+                class="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold transition-colors"
+                :class="req.ok ? 'bg-green-50 text-green-700' : 'bg-[#f2f5f3] text-[#718281]'"
+              >
+                <span aria-hidden="true">{{ req.ok ? '✓' : '•' }}</span>
+                {{ req.texto }}
+              </span>
+            </div>
           </div>
         </div>
 

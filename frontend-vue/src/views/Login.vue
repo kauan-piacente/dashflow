@@ -1,11 +1,14 @@
 <script setup>
 import { reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import PasswordInput from '../components/PasswordInput.vue'
 import { useAuthStore } from '../stores/authStore'
+import { useUiStore } from '../stores/uiStore'
 
 const router = useRouter()
 const route = useRoute()
 const authStore = useAuthStore()
+const uiStore = useUiStore()
 
 const form = reactive({
   email: '',
@@ -31,6 +34,11 @@ async function entrar() {
   erro.value = ''
   try {
     await authStore.login(form.email, form.senha, form.lembrar)
+    uiStore.mostrarToast({
+      tipo: 'success',
+      titulo: 'Acesso liberado',
+      mensagem: `Bem-vindo, ${authStore.nomeUsuario}!`,
+    })
     const destino = typeof route.query.redirect === 'string' ? route.query.redirect : '/dashboard'
     router.push(destino)
   } catch (e) {
@@ -78,9 +86,14 @@ async function confirmarRedefinicao() {
     recMensagem.value = resp.mensagem || 'Senha redefinida com sucesso!'
     form.email = recForm.email
     form.senha = ''
+    uiStore.mostrarToast({
+      tipo: 'success',
+      titulo: 'Senha atualizada',
+      mensagem: 'Você já pode entrar com sua nova senha.',
+    })
     setTimeout(() => {
       recuperando.value = false
-    }, 1800)
+    }, 1500)
   } catch (e) {
     recErro.value = e.message
   }
@@ -88,40 +101,42 @@ async function confirmarRedefinicao() {
 </script>
 
 <template>
-  <main class="relative flex min-h-screen flex-col items-center overflow-hidden bg-[#f7f8f3] text-[#233f47]">
-    <section class="relative flex w-full max-w-5xl flex-col items-center px-6 pb-8 pt-14" aria-label="Dashflow">
-      <nav class="absolute left-6 right-6 top-6 z-10 flex items-center justify-between sm:left-10 sm:right-10">
-        <RouterLink
-          class="inline-flex items-center gap-2 text-[0.68rem] text-[#557174] no-underline transition-colors hover:text-[#233f47]"
-          to="/"
-        >
-          <span class="text-base transition-transform duration-200 hover:-translate-x-1" aria-hidden="true">←</span>
-          Voltar para a home
-        </RouterLink>
-      </nav>
+  <main class="flex min-h-dvh flex-col items-center bg-[#f7f8f3] text-[#233f47]">
+    <nav class="flex w-full max-w-5xl items-center justify-between px-5 pt-5 sm:px-10 sm:pt-7" aria-label="Navegação auxiliar">
+      <RouterLink
+        class="inline-flex min-h-10 items-center gap-2 text-xs font-medium text-[#557174] no-underline transition-colors hover:text-[#233f47]"
+        to="/"
+      >
+        <span class="text-base" aria-hidden="true">←</span>
+        Voltar para a home
+      </RouterLink>
+    </nav>
 
-      <h1 class="mt-0 text-5xl font-extrabold tracking-tight text-[#284b50] sm:text-6xl">Dashflow</h1>
-      <p class="mt-3 max-w-md text-center text-sm leading-6 text-[#6c7e7d]">
+    <section class="flex w-full max-w-5xl flex-col items-center px-5 pb-6 pt-3 sm:pb-8 sm:pt-4" aria-label="Dashflow">
+      <h1 class="font-baloo m-0 text-4xl font-extrabold leading-none tracking-tight text-[#284b50] sm:text-6xl">
+        Dashflow
+      </h1>
+      <p class="mt-2 max-w-md text-center text-sm leading-6 text-[#6c7e7d]">
         Sua rotina de dados mais simples, organizada e inteligente.
       </p>
     </section>
 
-    <section class="flex w-full flex-1 items-start justify-center px-6 pb-12">
+    <section class="flex w-full flex-1 items-start justify-center px-4 pb-12 sm:px-6">
       <!-- Formulário principal de Login -->
       <form
         v-if="!recuperando"
-        class="flex w-full max-w-md flex-col rounded-2xl border border-[#dfe7e1] bg-white p-7 shadow-[0_18px_50px_rgba(40,75,80,0.08)] sm:p-10"
+        class="flex w-full max-w-md flex-col rounded-2xl border border-[#dfe7e1] bg-white p-6 shadow-[0_18px_50px_rgba(40,75,80,0.08)] sm:p-10"
         @submit.prevent="entrar"
       >
-        <p class="mb-2.5 text-[0.58rem] font-bold tracking-[0.14em] text-[#6b8b8a]">ACESSO À SUA CONTA</p>
+        <p class="mb-2 text-[0.58rem] font-bold tracking-[0.14em] text-[#6b8b8a]">ACESSO À SUA CONTA</p>
         <h2 class="m-0 text-2xl font-semibold text-[#233f47]">Bem-vindo de volta!</h2>
-        <p class="mb-7 mt-2.5 text-sm leading-6 text-[#718281]">Entre para continuar acompanhando seus dados.</p>
+        <p class="mb-6 mt-2 text-sm leading-6 text-[#718281]">Entre para continuar acompanhando seus dados.</p>
 
         <label class="mb-1.5 text-xs font-bold text-[#3d5558]" for="email">EMAIL</label>
         <input
           id="email"
           v-model="form.email"
-          class="mb-5 h-11 w-full rounded-lg border border-[#d4dfda] bg-[#fbfcf9] px-3 text-[#203941] outline-none placeholder:text-sm placeholder:text-[#9aa8a5] focus:border-[#638b89] focus:ring-2 focus:ring-[#638b89]/20"
+          class="mb-5 h-11 w-full rounded-lg border border-[#d4dfda] bg-[#fbfcf9] px-3 text-sm text-[#203941] outline-none placeholder:text-sm placeholder:text-[#9aa8a5] focus:border-[#638b89] focus:ring-2 focus:ring-[#638b89]/20"
           name="email"
           type="email"
           autocomplete="email"
@@ -130,23 +145,21 @@ async function confirmarRedefinicao() {
         />
 
         <label class="mb-1.5 text-xs font-bold text-[#3d5558]" for="password">SENHA</label>
-        <input
+        <PasswordInput
           id="password"
           v-model="form.senha"
-          class="h-11 w-full rounded-lg border border-[#d4dfda] bg-[#fbfcf9] px-3 text-[#203941] outline-none placeholder:text-sm placeholder:text-[#9aa8a5] focus:border-[#638b89] focus:ring-2 focus:ring-[#638b89]/20"
           name="password"
-          type="password"
           autocomplete="current-password"
           placeholder="Digite sua senha"
           required
         />
 
-        <div class="mt-4 flex items-center justify-between gap-3">
-          <label class="flex cursor-pointer items-center gap-2 text-xs text-[#718281]" for="remember">
+        <div class="mt-4 flex flex-wrap items-center justify-between gap-3">
+          <label class="flex min-h-9 cursor-pointer items-center gap-2 text-xs text-[#718281]" for="remember">
             <input
               id="remember"
               v-model="form.lembrar"
-              class="m-0 h-3.5 w-3.5 accent-[#638b89]"
+              class="m-0 h-4 w-4 accent-[#638b89]"
               name="remember"
               type="checkbox"
             />
@@ -155,7 +168,7 @@ async function confirmarRedefinicao() {
           <button
             type="button"
             @click="abrirRecuperacao"
-            class="cursor-pointer border-0 bg-transparent p-0 text-xs text-[#557174] hover:text-[#233f47] hover:underline"
+            class="min-h-9 cursor-pointer border-0 bg-transparent p-0 text-xs font-medium text-[#557174] hover:text-[#233f47] hover:underline"
           >
             Esqueci a senha
           </button>
@@ -170,7 +183,7 @@ async function confirmarRedefinicao() {
         </p>
 
         <button
-          class="mt-7 flex h-11 w-full cursor-pointer items-center justify-between rounded-lg border-0 bg-[#284b50] px-4 text-sm font-bold text-white transition duration-200 hover:bg-[#1f3d42] disabled:cursor-not-allowed disabled:opacity-60"
+          class="mt-6 flex h-11 w-full cursor-pointer items-center justify-between rounded-lg border-0 bg-[#284b50] px-4 text-sm font-bold text-white transition duration-200 hover:bg-[#1f3d42] disabled:cursor-not-allowed disabled:opacity-60"
           type="submit"
           :disabled="authStore.carregando"
         >
@@ -189,9 +202,9 @@ async function confirmarRedefinicao() {
       <!-- Fluxo de Recuperação de Senha -->
       <div
         v-else
-        class="flex w-full max-w-md flex-col rounded-2xl border border-[#dfe7e1] bg-white p-7 shadow-[0_18px_50px_rgba(40,75,80,0.08)] sm:p-10"
+        class="flex w-full max-w-md flex-col rounded-2xl border border-[#dfe7e1] bg-white p-6 shadow-[0_18px_50px_rgba(40,75,80,0.08)] sm:p-10"
       >
-        <p class="mb-2.5 text-[0.58rem] font-bold tracking-[0.14em] text-[#6b8b8a]">RECUPERAÇÃO DE ACESSO</p>
+        <p class="mb-2 text-[0.58rem] font-bold tracking-[0.14em] text-[#6b8b8a]">RECUPERAÇÃO DE ACESSO</p>
         <h2 class="m-0 text-2xl font-semibold text-[#233f47]">Redefinir senha</h2>
         <p class="mb-6 mt-2 text-sm leading-6 text-[#718281]">
           {{
@@ -215,6 +228,7 @@ async function confirmarRedefinicao() {
           <p
             v-if="recErro"
             class="mt-4 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-semibold text-red-700"
+            role="alert"
           >
             {{ recErro }}
           </p>
@@ -243,6 +257,7 @@ async function confirmarRedefinicao() {
               id="rec-codigo"
               v-model="recForm.codigo"
               type="text"
+              inputmode="numeric"
               required
               placeholder="000000"
               class="h-11 w-full rounded-lg border border-[#d4dfda] bg-[#fbfcf9] px-3 text-sm text-[#203941] outline-none focus:border-[#638b89] focus:ring-2 focus:ring-[#638b89]/20"
@@ -251,26 +266,28 @@ async function confirmarRedefinicao() {
 
           <div>
             <label class="mb-1.5 block text-xs font-bold text-[#3d5558]" for="rec-senha">NOVA SENHA</label>
-            <input
+            <PasswordInput
               id="rec-senha"
               v-model="recForm.novaSenha"
-              type="password"
-              required
-              minlength="8"
+              name="rec-senha"
+              autocomplete="new-password"
               placeholder="Mín. 8 caracteres (letras e números)"
-              class="h-11 w-full rounded-lg border border-[#d4dfda] bg-[#fbfcf9] px-3 text-sm text-[#203941] outline-none focus:border-[#638b89] focus:ring-2 focus:ring-[#638b89]/20"
+              :minlength="8"
+              required
             />
           </div>
 
           <p
             v-if="recErro"
             class="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-semibold text-red-700"
+            role="alert"
           >
             {{ recErro }}
           </p>
           <p
             v-if="recMensagem"
             class="rounded-lg border border-green-200 bg-green-50 px-3 py-2 text-xs font-semibold text-green-700"
+            role="status"
           >
             {{ recMensagem }}
           </p>
@@ -288,7 +305,7 @@ async function confirmarRedefinicao() {
         <button
           type="button"
           @click="recuperando = false"
-          class="mt-5 cursor-pointer border-0 bg-transparent text-xs font-semibold text-[#557174] hover:text-[#284b50] hover:underline"
+          class="mt-5 min-h-9 cursor-pointer border-0 bg-transparent text-xs font-semibold text-[#557174] hover:text-[#284b50] hover:underline"
         >
           ← Voltar ao login
         </button>
