@@ -1,9 +1,7 @@
 import { defineStore } from 'pinia'
-import * as XLSX from 'xlsx'
-import jsPDF from 'jspdf'
-import autoTable from 'jspdf-autotable'
 import api, { extrairMensagemErro } from '../services/api'
 import { useAnalyticsStore } from './analyticsStore'
+import { useUiStore } from './uiStore'
 
 const COLUNAS_OBRIGATORIAS = [
   'codigo_cliente',
@@ -146,6 +144,7 @@ export const useUploadStore = defineStore('upload', {
     errosValidacao: [],
     processando: false,
     enviandoBackend: false,
+    gerandoPdf: false,
     resultadoEtl: null,
   }),
 
@@ -303,7 +302,7 @@ export const useUploadStore = defineStore('upload', {
       try {
         this.etapa = 2
         this.mensagem = 'Capturando dados da planilha...'
-        await this.aguardar(350)
+        await this.aguardar(60)
         await this.lerPlanilha()
       } catch (erro) {
         console.error('Erro durante o processamento:', erro)
@@ -314,7 +313,11 @@ export const useUploadStore = defineStore('upload', {
     },
 
     async lerPlanilha() {
-      const buffer = await this.arquivo.arrayBuffer()
+      const [buffer, modXlsx] = await Promise.all([
+        this.arquivo.arrayBuffer(),
+        import('xlsx'),
+      ])
+      const XLSX = modXlsx.default?.read ? modXlsx.default : modXlsx
       const workbook = XLSX.read(buffer, {
         type: 'array',
         cellDates: true,
@@ -348,11 +351,11 @@ export const useUploadStore = defineStore('upload', {
       })
 
       this.mensagem = `${this.dados.length} registros capturados da aba "${nomeAba}".`
-      await this.aguardar(350)
+      await this.aguardar(60)
 
       this.etapa = 3
       this.mensagem = 'Validando os dados...'
-      await this.aguardar(350)
+      await this.aguardar(60)
       await this.validarDados()
     },
 
@@ -450,7 +453,7 @@ export const useUploadStore = defineStore('upload', {
     },
 
     async tratarDados() {
-      await this.aguardar(350)
+      await this.aguardar(60)
 
       this.dados = this.dados.map((registro, index) => {
         const faturamentoNum = parseNumero(registro.faturamento_anual)
@@ -531,11 +534,17 @@ export const useUploadStore = defineStore('upload', {
         // Atualiza imediatamente a store global de análises para Dashboard, Insights e Histórico
         const analyticsStore = useAnalyticsStore()
         analyticsStore.definirLoteAtual(data)
-        analyticsStore.carregarLotes()
+        analyticsStore.carregarLotes(true)
 
         const qtdAnalisados = data.linhasValidas ?? linhasValidas.length
         const loteTexto = data.loteId ? ` (Lote #${data.loteId})` : ''
         this.mensagem = `${qtdAnalisados} registros processados e analisados com sucesso${loteTexto}.`
+
+        useUiStore().mostrarToast({
+          tipo: 'success',
+          titulo: 'Planilha processada',
+          mensagem: `${qtdAnalisados} clientes analisados${loteTexto}.`,
+        })
       } catch (erro) {
         this.etapa = 5
         this.erroEnvio = extrairMensagemErro(
@@ -543,21 +552,33 @@ export const useUploadStore = defineStore('upload', {
           'Os dados foram validados localmente, mas não foi possível concluir o envio ao backend/Python.'
         )
         this.mensagem = 'Validação local concluída com falha no envio ao servidor de análise.'
+        useUiStore().mostrarToast({
+          tipo: 'error',
+          titulo: 'Erro no envio',
+          mensagem: this.erroEnvio,
+        })
       } finally {
         this.enviandoBackend = false
       }
     },
 
-    baixarRelatorio() {
-      if (!this.dados || !this.dados.length) {
+    async baixarRelatorio() {
+      if (!this.dados || !this.dados.length || this.gerandoPdf) {
         return
       }
 
-      const doc = new jsPDF({
-        orientation: 'landscape',
-        unit: 'mm',
-        format: 'a4',
-      })
+      this.gerandoPdf = true
+      try {
+        const [{ default: jsPDF }, { default: autoTable }] = await Promise.all([
+          import('jspdf'),
+          import('jspdf-autotable'),
+        ])
+
+        const doc = new jsPDF({
+          orientation: 'landscape',
+          unit: 'mm',
+          format: 'a4',
+        })
 
       const pageWidth = doc.internal.pageSize.getWidth()
       const pageHeight = doc.internal.pageSize.getHeight()
@@ -772,8 +793,23 @@ export const useUploadStore = defineStore('upload', {
         doc.text(`Página ${i} de ${totalPaginas}`, pageWidth - 14, pageHeight - 6, { align: 'right' })
       }
 
-      const nomeBase = this.arquivo?.name ? this.arquivo.name.replace(/\.[^/.]+$/, '') : 'dados'
-      doc.save(`relatorio_${nomeBase}.pdf`)
+        const nomeBase = this.arquivo?.name ? this.arquivo.name.replace(/\.[^/.]+$/, '') : 'dados'
+        doc.save(`relatorio_${nomeBase}.pdf`)
+        useUiStore().mostrarToast({
+          tipo: 'success',
+          titulo: 'Relatório gerado',
+          mensagem: `Download de relatorio_${nomeBase}.pdf iniciado.`,
+        })
+      } catch (erro) {
+        console.error('Erro ao gerar relatório PDF:', erro)
+        useUiStore().mostrarToast({
+          tipo: 'error',
+          titulo: 'Falha ao gerar PDF',
+          mensagem: 'Não foi possível gerar o relatório em PDF.',
+        })
+      } finally {
+        this.gerandoPdf = false
+      }
     },
 
     formatarTexto(valor) {
@@ -820,6 +856,7 @@ export const useUploadStore = defineStore('upload', {
       this.errosValidacao = []
       this.processando = false
       this.enviandoBackend = false
+      this.gerandoPdf = false
       this.resultadoEtl = null
     },
   },
