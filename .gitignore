@@ -17,3 +17,6 @@ target/
 # Node / Vue
 node_modules/
 dist/
+
+# Netlify
+.netlify/
