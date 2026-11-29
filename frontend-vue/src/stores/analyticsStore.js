@@ -4,9 +4,11 @@ import api, { extrairMensagemErro } from '../services/api'
 export const useAnalyticsStore = defineStore('analytics', {
   state: () => ({
     lotes: [],
+    lotesCarregados: false,
     loteAtual: null,
     carregando: false,
     carregandoLotes: false,
+    verificandoSaude: false,
     erro: '',
     statusServicos: {
       backend: false,
@@ -22,7 +24,11 @@ export const useAnalyticsStore = defineStore('analytics', {
   },
 
   actions: {
-    async verificarSaude() {
+    async verificarSaude(forcar = false) {
+      if (this.statusServicos.verificado && !forcar) {
+        return this.statusServicos
+      }
+      this.verificandoSaude = true
       try {
         const { data } = await api.get('/uploads/saude')
         this.statusServicos = {
@@ -36,15 +42,21 @@ export const useAnalyticsStore = defineStore('analytics', {
           pythonEtl: false,
           verificado: true,
         }
+      } finally {
+        this.verificandoSaude = false
       }
       return this.statusServicos
     },
 
-    async carregarLotes() {
+    async carregarLotes(forcar = false) {
+      if (this.lotesCarregados && !forcar) {
+        return this.lotes
+      }
       this.carregandoLotes = true
       try {
         const { data } = await api.get('/uploads/lotes')
         this.lotes = Array.isArray(data) ? data : []
+        this.lotesCarregados = true
         return this.lotes
       } catch (erro) {
         this.erro = extrairMensagemErro(erro, 'Não foi possível carregar o histórico de planilhas.')
@@ -79,6 +91,9 @@ export const useAnalyticsStore = defineStore('analytics', {
 
     async carregarLotePorId(id) {
       if (!id) return null
+      if (this.loteAtual?.loteId === id && this.loteAtual?.estatisticas) {
+        return this.loteAtual
+      }
       this.carregando = true
       this.erro = ''
       try {
@@ -126,8 +141,10 @@ export const useAnalyticsStore = defineStore('analytics', {
 
     limpar() {
       this.lotes = []
+      this.lotesCarregados = false
       this.loteAtual = null
       this.erro = ''
+      this.verificandoSaude = false
       this.statusServicos = { backend: false, pythonEtl: false, verificado: false }
     },
   },

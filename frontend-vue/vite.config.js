@@ -14,4 +14,22 @@ export default defineConfig({
       },
     },
   },
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          const normalized = id.replace(/\\/g, '/')
+          if (
+            normalized.includes('/node_modules/vue/') ||
+            normalized.includes('/node_modules/@vue/') ||
+            normalized.includes('/node_modules/vue-router/') ||
+            normalized.includes('/node_modules/pinia/') ||
+            normalized.includes('/node_modules/axios/')
+          ) {
+            return 'vue-vendor'
+          }
+        },
+      },
+    },
+  },
 })

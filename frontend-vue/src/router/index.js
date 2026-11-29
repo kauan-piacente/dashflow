@@ -1,15 +1,15 @@
 import { createRouter, createWebHistory } from 'vue-router'
-
-import Home from '../views/Home.vue'
-import Login from '../views/Login.vue'
-import Register from '../views/Register.vue'
-import Dashboard from '../views/Dashboard.vue'
-import Upload from '../views/Upload.vue'
-import Insights from '../views/Insights.vue'
-import Historic from '../views/Historic.vue'
-import Profile from '../views/Profile.vue'
-import AppLayout from '../layout/AppLayout.vue'
 import { obterTokenSalvo } from '../services/api'
+
+const AppLayout = () => import('../layout/AppLayout.vue')
+const Home = () => import('../views/Home.vue')
+const Login = () => import('../views/Login.vue')
+const Register = () => import('../views/Register.vue')
+const Dashboard = () => import('../views/Dashboard.vue')
+const Upload = () => import('../views/Upload.vue')
+const Insights = () => import('../views/Insights.vue')
+const Historic = () => import('../views/Historic.vue')
+const Profile = () => import('../views/Profile.vue')
 
 const routes = [
   { path: '/', component: Home },
@@ -32,6 +32,15 @@ const routes = [
 const router = createRouter({
   history: createWebHistory(),
   routes,
+  scrollBehavior(to, from, savedPosition) {
+    if (savedPosition) {
+      return savedPosition
+    }
+    if (to.hash) {
+      return { el: to.hash, behavior: 'smooth' }
+    }
+    return { top: 0 }
+  },
 })
 
 router.beforeEach((to) => {
