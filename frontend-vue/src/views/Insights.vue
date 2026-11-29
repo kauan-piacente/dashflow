@@ -25,9 +25,12 @@ const porServico = computed(() => est.value?.porServico || [])
 const porMes = computed(() => est.value?.porMes || [])
 const porConsultor = computed(() => est.value?.porConsultor || [])
 const topClientes = computed(() => est.value?.topClientes || [])
-const correlacao = computed(() => est.value?.correlacao || null)
 const qualidade = computed(() => est.value?.qualidade || null)
-const insights = computed(() => est.value?.insights || [])
+const insights = computed(() =>
+  (est.value?.insights || []).map((frase) =>
+    String(frase).replace(/\s*\(r de Pearson\s*=\s*[^)]+\)/gi, '')
+  )
+)
 
 const lotesProcessados = computed(() =>
   analyticsStore.lotes.filter((l) => l.status === 'PROCESSADO')
@@ -35,6 +38,7 @@ const lotesProcessados = computed(() =>
 
 const overview = computed(() => {
   if (!resumo.value) return []
+  const nivelA = porNivel.value.find((n) => n.nivel === 'A')
   return [
     {
       id: 1,
@@ -57,17 +61,19 @@ const overview = computed(() => {
       }),
       sub: `Top: ${resumo.value.servicoMaisContratado || '—'}`,
     },
-    {
-      id: 4,
-      title: 'Correlação (Pearson)',
-      value:
-        correlacao.value?.pearson !== null && correlacao.value?.pearson !== undefined
-          ? `r = ${String(correlacao.value.pearson).replace('.', ',')}`
-          : '—',
-      sub: correlacao.value?.spearman !== null && correlacao.value?.spearman !== undefined
-        ? `Spearman: ${String(correlacao.value.spearman).replace('.', ',')}`
-        : 'Serviços × Faturamento',
-    },
+    nivelA
+      ? {
+          id: 4,
+          title: 'Receita Tier A',
+          value: `${String(nivelA.percentualFaturamento ?? 0).replace('.', ',')}%`,
+          sub: `${nivelA.clientes} clientes (${String(nivelA.percentual ?? 0).replace('.', ',')}% da base)`,
+        }
+      : {
+          id: 4,
+          title: 'Total de Contratos',
+          value: Number(resumo.value.totalContratos || 0).toLocaleString('pt-BR'),
+          sub: `${resumo.value.totalSegmentos || 0} segmentos atendidos`,
+        },
   ]
 })
 
@@ -189,7 +195,7 @@ function formatarMesCurto(ym) {
       >
         <h2 class="text-xl font-bold text-[#284b63]">Nenhum insight disponível ainda</h2>
         <p class="mt-2 max-w-md text-sm text-[#6c7e7d]">
-          Envie uma planilha na tela de Upload para que o motor estatístico em Python calcule correlações, curva ABC e recomendações automáticas.
+          Envie uma planilha na tela de Upload para gerar indicadores da carteira, curva ABC e recomendações automáticas.
         </p>
         <button
           type="button"

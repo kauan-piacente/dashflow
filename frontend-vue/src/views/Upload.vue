@@ -1,13 +1,14 @@
 <script setup>
-import { computed, onMounted, ref } from 'vue'
+import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useUploadStore } from '../stores/uploadStore'
-import { useAnalyticsStore } from '../stores/analyticsStore'
+// Mantido comentado apenas para depuração dos status do backend e do Python
+// import { useAnalyticsStore } from '../stores/analyticsStore'
 import { useUiStore } from '../stores/uiStore'
 
 const router = useRouter()
 const uploadStore = useUploadStore()
-const analyticsStore = useAnalyticsStore()
+// const analyticsStore = useAnalyticsStore()
 const uiStore = useUiStore()
 
 const inputArquivo = ref(null)
@@ -21,9 +22,9 @@ const etapas = [
   'Análise Python',
 ]
 
-onMounted(() => {
-  analyticsStore.verificarSaude()
-})
+// onMounted(() => {
+//   analyticsStore.verificarSaude()
+// })
 
 const colunasPrevia = computed(() =>
   uploadStore.dados.length
@@ -134,6 +135,7 @@ function formatarValor(valor) {
         <h1 class="text-xl font-extrabold text-[#284b50] sm:text-2xl">Importar Planilha</h1>
       </div>
 
+      <!-- Status dos serviços (mantido comentado apenas para depuração)
       <div
         v-if="analyticsStore.verificandoSaude && !analyticsStore.statusServicos.verificado"
         class="flex items-center gap-2"
@@ -186,6 +188,7 @@ function formatarValor(valor) {
           ↻
         </button>
       </div>
+      -->
     </div>
 
     <!-- Área de upload -->

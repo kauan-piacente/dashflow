@@ -60,7 +60,13 @@ def gerar_insights(resumo, por_segmento, por_nivel, por_consultor, por_servico, 
         else:
             ins.append(f"As contratações ficaram distribuídas ao longo do tempo: no máximo {pico} por mês, repetido em {len(meses)} meses.")
 
-    if correlacao["pearson"] is not None and correlacao["interpretacao"]:
-        ins.append(correlacao["interpretacao"].rstrip(".") + f" (r de Pearson = {_virg(correlacao['pearson'])}).")
+    r = correlacao.get("pearson") if correlacao else None
+    if r is not None:
+        if r >= 0.4:
+            ins.append("Clientes com mais serviços contratados tendem a gerar maior faturamento — vale priorizar ações de cross-sell.")
+        elif r <= -0.4:
+            ins.append("Clientes com menos serviços concentram maior faturamento; vale avaliar pacotes de maior valor unitário.")
+        else:
+            ins.append("O faturamento não depende apenas da quantidade de serviços contratados — o porte do cliente pesa mais que o volume de módulos.")
 
     return ins
