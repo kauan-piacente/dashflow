@@ -1,7 +1,10 @@
 <script setup>
-import { useRoute } from 'vue-router'
+import ConfirmModal from './components/ConfirmModal.vue'
+import ToastContainer from './components/ToastContainer.vue'
 </script>
 
 <template>
-    <router-view />
+  <RouterView />
+  <ToastContainer />
+  <ConfirmModal />
 </template>
