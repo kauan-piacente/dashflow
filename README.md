@@ -1,74 +1,111 @@
 # Dashflow
 
-> Transformando Planilhas Excel e CSV em inteligência de negócios.
+> Plataforma completa de tratamento, validação e inteligência comercial a partir de planilhas Excel (`.xlsx`, `.xls`) e CSV (`.csv`).
 
-## 🚀 Sobre o Dashflow
-O **Dashflow** é um sistema completo focado no tratamento, organização e análise de dados comerciais. Ele integra três camadas de forma sincronizada sobre um banco PostgreSQL compartilhado:
+## Sobre o Projeto
 
+O **Dashflow** transforma planilhas operacionais de clientes em indicadores executivos, curva ABC, série histórica mensal e recomendações de negócio. O sistema é organizado em **três camadas desacopladas** conectadas a um banco **PostgreSQL (Neon)** compartilhado:
+
+| Pasta | Responsabilidade | Documentação |
+| :--- | :--- | :--- |
+| [`frontend-vue/`](./frontend-vue/) | Interface web (SPA Vue 3): autenticação, leitura e pré-validação de planilhas no navegador, geração de PDF, dashboards, insights, histórico e gestão de contas. | [frontend-vue/README.md](./frontend-vue/README.md) |
+| [`backend-java/`](./backend-java/) | API REST (Spring Boot): autenticação stateless com JWT, controle de acesso (RBAC), revalidação *server-side* dos dados e orquestração segura para o serviço de ETL. | [backend-java/README.md](./backend-java/README.md) |
+| [`analytics-python/`](./analytics-python/) | Microserviço estatístico (FastAPI): limpeza defensiva, padronização de categorias/datas/moedas, cálculos descritivos, geração de insights e gravação transacional dos dados analíticos. | [analytics-python/README.md](./analytics-python/README.md) |
+| [`database/`](./database/) | Schema SQL compartilhado (`database/schema.sql`) com as tabelas de usuários, lotes, cadastros auxiliares, clientes, contratos e estatísticas consolidadas. | [database/schema.sql](./database/schema.sql) |
+
+---
+
+## Arquitetura e Comunicação com o Banco
+
+```mermaid
+flowchart LR
+    U["Usuário (Navegador)"] -->|HTTPS| FE["frontend-vue (Netlify / Vite :5173)"]
+    FE -->|"HTTP JSON + JWT Bearer (/api/*)"| BE["backend-java (Render / Spring Boot :8080)"]
+    BE -->|"POST /etl + X-ETL-Key"| PY["analytics-python (Render / FastAPI :8000)"]
+
+    BE -->|"JPA / Hibernate (grava usuarios e token_recuperacao_senha)"| DB[("Neon / PostgreSQL")]
+    BE -->|"JdbcTemplate (consulta e exclui upload_lote / estatistica_lote)"| DB
+    PY -->|"SQLAlchemy + psycopg (grava lotes, clientes, contratos e estatistica_lote)"| DB
 ```
-Frontend (Vue 3 + Pinia, :5173)
-   │  Proxy /api -> HTTP + JWT (Bearer)
-   ▼
-Backend (Java Spring Boot, :8080)
-   │  Revalidação + HTTP POST /etl (X-ETL-Key opcional)
-   ▼
-Analytics (Python FastAPI + Pandas/SciPy, :8000)
-   │  Limpeza, padronização, estatística e insights
-   ▼
-Banco de Dados (PostgreSQL)
-   └─ usuarios, upload_lote, cliente, consultor, segmento, servico, contrato, estatistica_lote
-```
+
+### Divisão de Responsabilidades no Banco (Neon / PostgreSQL)
+* **`backend-java`** grava exclusivamente dados de acesso e segurança (`usuarios` e `token_recuperacao_senha`) e realiza apenas leitura e exclusão em cascata de lotes (`upload_lote`, `estatistica_lote`).
+* **`analytics-python`** é o único serviço que grava as tabelas analíticas do negócio (`upload_lote`, `consultor`, `segmento`, `servico`, `cliente`, `contrato`, `estatistica_lote`).
+* **`frontend-vue`** nunca se conecta diretamente ao banco de dados nem ao serviço Python; toda comunicação passa pelo back-end Java.
 
 ---
 
-## ✨ Funcionalidades Integradas
-*   **Autenticação e Perfil (Vue ↔ Spring Boot):** Cadastro, login com JWT, recuperação de senha, atualização de perfil e alteração de senha.
-*   **Upload e Pipeline ETL (Vue → Spring Boot → Python → PostgreSQL):** Leitura de planilhas `.xlsx`, `.xls` e `.csv` no navegador, pré-validação e relatório em PDF, revalidação no backend Java (`POST /api/uploads/validadas`) e processamento estatístico completo no serviço Python (`POST /etl`).
-*   **Dashboard e Insights Dinâmicos:** Consumo direto das métricas salvas em `estatistica_lote` (`GET /api/uploads/ultimo`, `GET /api/uploads/{id}`), exibindo KPIs, evolução mensal, serviços mais contratados, distribuição ABC, cruzamento Segmento × Nível, correlação Pearson/Spearman, top clientes e frases de insights.
-*   **Histórico de Lotes:** Consulta e exclusão de lotes processados (`GET /api/uploads/lotes` e `DELETE /api/uploads/{id}`), com alternância entre planilhas analisadas.
+## URLs de Produção
+
+| Serviço | Plataforma | URL | Verificação / Documentação |
+| :--- | :--- | :--- | :--- |
+| **Front-end (Vue 3)** | Netlify | `https://dashflow-tygq.netlify.app` | Aplicação web (SPA) |
+| **Back-end (Spring Boot)** | Render (Docker) | `https://<url-do-dashflow-backend>.onrender.com` | Health check: `/api/public` |
+| **Analytics ETL (FastAPI)** | Render (Python) | `https://<url-do-dashflow-analytics>.onrender.com` | Health check: `/saude` • Swagger: `/docs` • ReDoc: `/redoc` |
+| **Banco de Dados** | Neon | PostgreSQL gerenciado (`neondb`, `sslmode=require`) | Schema em `database/schema.sql` |
+
+> **Observação sobre plano gratuito (Render):** serviços web podem hibernar após inatividade e levar alguns segundos para responder na primeira requisição (*cold start*).
 
 ---
 
-## 🛠️ Stack Tecnológico
-*   **Frontend (`frontend-vue/`):** Vue 3, Vite, Pinia, Vue Router, Axios, Tailwind CSS, SheetJS (`xlsx`) e jsPDF.
-*   **Backend (`backend-java/`):** Java 21, Spring Boot 4, Spring Security (JWT), Spring Data JPA e JDBC.
-*   **Análise de Dados (`analytics-python/`):** Python 3.11+, FastAPI, Uvicorn, Pandas, NumPy, SciPy e SQLAlchemy (`psycopg`).
-*   **Banco de Dados (`database/schema.sql`):** PostgreSQL.
-
----
-
-## ⚙️ Como Executar Localmente
+## Ordem para Rodar Localmente
 
 ### Pré-requisitos
-*   **Node.js** 20+
-*   **Java JDK 21**
-*   **Python 3.11+**
-*   **PostgreSQL** (local, Azure ou Neon)
+* **PostgreSQL** local ou conta na **Neon**
+* **Python 3.11+**
+* **Java JDK 21**
+* **Node.js 20+** (em produção no Netlify utiliza Node 22)
 
-### 1. Banco de Dados (PostgreSQL)
-Crie o banco (padrão `data-wize`) ou configure as credenciais nos arquivos `.env` / `application.properties`. As tabelas em `database/schema.sql` são criadas automaticamente na primeira execução do Python (`banco.garantir_schema`) e do Java (`EtlSchemaInitializer` + Hibernate).
+---
 
-### 2. Serviço de Análise em Python (Porta 8000)
+### 1. Banco de Dados (Neon / PostgreSQL) + Serviço Python (`:8000`)
+
+Inicie pelo banco e pelo serviço Python para garantir que o schema completo (`database/schema.sql`) esteja aplicado e a rota `/etl` pronta para receber envios do Java.
+
 ```bash
 cd analytics-python
-copy .env-example .env   # ajuste DB_HOST, DB_NAME, DB_USER, DB_PASSWORD e DB_SSLMODE
+copy .env-example .env
+# Preencha DB_HOST, DB_PORT, DB_NAME, DB_USER, DB_PASSWORD, DB_SSLMODE e ETL_API_KEY (opcional local)
+
+python -m venv .venv
+.\.venv\Scripts\activate
 pip install -r requirements.txt
+
+# Testa a conexão e cria/atualiza as tabelas de database/schema.sql
+python testar_conexao.py
+
+# Sobe a API FastAPI na porta 8000
 uvicorn api:app --reload --port 8000
 ```
-*   Verificação rápida: `http://localhost:8000/saude` e `http://localhost:8000/docs`
 
-### 3. Backend Java Spring Boot (Porta 8080)
+* Health check local: `http://localhost:8000/saude`
+* Swagger UI local: `http://localhost:8000/docs`
+
+---
+
+### 2. Back-end Java Spring Boot (`:8080`)
+
+Com o banco e o Python no ar, configure as sobrescritas locais em `backend-java/src/main/resources/application-local.properties` (arquivo ignorado pelo Git) ou via variáveis de ambiente (`DB_URL`, `DB_USER`, `DB_PASSWORD`, `JWT_SECRET`, `ETL_URL`, `ETL_KEY`, `CORS_ORIGINS`):
+
 ```bash
 cd backend-java
-# Ajuste src/main/resources/application.properties (ou variáveis DB_URL, DB_USER, DB_PASSWORD, ETL_URL)
 .\mvnw.cmd spring-boot:run
 ```
-*   O administrador inicial é criado automaticamente conforme `app.admin.email` e `app.admin.senha`.
 
-### 4. Frontend Vue 3 (Porta 5173)
+* Na inicialização, `EtlSchemaInitializer` garante `upload_lote`/`estatistica_lote` e `AdminInicial` cria o usuário administrador inicial (`APP_ADMIN` / `app.admin.*`) caso ainda não exista no banco.
+* Verificação local: `http://localhost:8080/api/public`
+
+---
+
+### 3. Front-end Vue 3 (`:5173`)
+
+Por fim, suba a interface web. Em desenvolvimento, o servidor Vite faz proxy automático das chamadas `/api` para `http://localhost:8080`:
+
 ```bash
 cd frontend-vue
 npm install
 npm run dev
 ```
-*   Acesse `http://localhost:5173` — o proxy do Vite encaminha `/api` automaticamente para `http://localhost:8080`.
+
+* Acesse `http://localhost:5173` no navegador.
+* Para apontar para um back-end remoto em testes locais, crie `frontend-vue/.env.local` a partir de `.env.example` definindo `VITE_API_URL`.
