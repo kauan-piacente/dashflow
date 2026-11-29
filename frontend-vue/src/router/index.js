@@ -10,6 +10,7 @@ const Upload = () => import('../views/Upload.vue')
 const Insights = () => import('../views/Insights.vue')
 const Historic = () => import('../views/Historic.vue')
 const Profile = () => import('../views/Profile.vue')
+const NotFound = () => import('../views/NotFound.vue')
 
 const routes = [
   { path: '/', component: Home },
@@ -27,6 +28,7 @@ const routes = [
       { path: 'profile', component: Profile },
     ],
   },
+  { path: '/:pathMatch(.*)*', name: 'NotFound', component: NotFound },
 ]
 
 const router = createRouter({

@@ -31,26 +31,77 @@ export function limparSessao() {
   sessionStorage.removeItem(USER_KEY)
 }
 
+function ehHtml(texto) {
+  return /^\s*</.test(texto) || /<(!doctype|html|head|body)\b/i.test(texto)
+}
+
+function mensagemPorStatus(status, url = '') {
+  switch (status) {
+    case 400:
+      return 'Verifique os dados informados e tente novamente.'
+    case 401:
+      return url.includes('/auth/login')
+        ? 'E-mail ou senha incorretos.'
+        : 'Sua sessão expirou ou o acesso não foi autorizado. Faça login novamente.'
+    case 403:
+      return 'Você não tem permissão para realizar esta ação.'
+    case 404:
+      return 'Não foi possível encontrar o recurso solicitado no servidor.'
+    case 408:
+    case 504:
+      return 'O servidor demorou mais do que o esperado para responder. Tente novamente em instantes.'
+    case 422:
+      return 'Alguns dados enviados são inválidos. Revise as informações e tente novamente.'
+    case 429:
+      return 'Muitas tentativas seguidas. Aguarde alguns instantes antes de tentar novamente.'
+    case 500:
+      return 'Ocorreu um erro interno no servidor. Tente novamente em alguns instantes.'
+    case 502:
+    case 503:
+      return 'O servidor está temporariamente indisponível ou iniciando. Aguarde alguns segundos e tente novamente.'
+    default:
+      return ''
+  }
+}
+
 export function extrairMensagemErro(erro, padrao = 'Ocorreu um erro ao comunicar com o servidor.') {
   if (!erro) return padrao
+
+  const status = erro.response?.status
+  const url = erro.config?.url || ''
   const dados = erro.response?.data
+
   if (dados) {
-    if (typeof dados === 'string' && dados.trim()) return dados
-    if (dados.erro && dados.mensagem && dados.erro !== dados.mensagem) {
-      return `${dados.mensagem}: ${dados.erro}`
+    if (typeof dados === 'string') {
+      const texto = dados.trim()
+      if (texto && !ehHtml(texto)) return texto
+    } else if (typeof dados === 'object') {
+      if (dados.erro && dados.mensagem && dados.erro !== dados.mensagem) {
+        return `${dados.mensagem}: ${dados.erro}`
+      }
+      if (dados.erro) return dados.erro
+      if (dados.mensagem) return dados.mensagem
+      if (dados.detail) return typeof dados.detail === 'string' ? dados.detail : JSON.stringify(dados.detail)
+      if (dados.message && dados.message !== 'No message available') return dados.message
     }
-    if (dados.erro) return dados.erro
-    if (dados.mensagem) return dados.mensagem
-    if (dados.detail) return typeof dados.detail === 'string' ? dados.detail : JSON.stringify(dados.detail)
-    if (dados.message) return dados.message
   }
+
+  if (status) {
+    const porStatus = mensagemPorStatus(status, url)
+    if (porStatus) return porStatus
+  }
+
   if (erro.code === 'ECONNABORTED') {
-    return 'Tempo limite excedido ao aguardar o processamento no servidor.'
+    return 'O servidor demorou mais do que o esperado para responder. Tente novamente em instantes.'
   }
+
   if (!erro.response) {
-    return 'Não foi possível conectar ao servidor backend (verifique se o Spring Boot está em execução na porta 8080).'
+    return import.meta.env.DEV
+      ? 'Não foi possível conectar ao servidor backend local (verifique se o Spring Boot está em execução na porta 8080).'
+      : 'Não foi possível conectar ao servidor. Verifique sua conexão com a internet ou aguarde alguns segundos enquanto o serviço inicia.'
   }
-  return erro.message || padrao
+
+  return padrao
 }
 
 const api = axios.create({
