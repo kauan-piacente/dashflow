@@ -40,8 +40,8 @@ flowchart LR
 | Serviço | Plataforma | URL | Verificação / Documentação |
 | :--- | :--- | :--- | :--- |
 | **Front-end (Vue 3)** | Netlify | `https://dashflow-tygq.netlify.app` | Aplicação web (SPA) |
-| **Back-end (Spring Boot)** | Render (Docker) | `https://<url-do-dashflow-backend>.onrender.com` | Health check: `/api/public` |
-| **Analytics ETL (FastAPI)** | Render (Python) | `https://<url-do-dashflow-analytics>.onrender.com` | Health check: `/saude` • Swagger: `/docs` • ReDoc: `/redoc` |
+| **Back-end (Spring Boot)** | Render (Docker) | `https://<dashflow-backend>.onrender.com` | Health check: `/api/public` |
+| **Analytics ETL (FastAPI)** | Render (Python) | `https://<dashflow-analytics>.onrender.com` | Health check: `/saude` • Swagger: `/docs` • ReDoc: `/redoc` |
 | **Banco de Dados** | Neon | PostgreSQL gerenciado (`neondb`, `sslmode=require`) | Schema em `database/schema.sql` |
 
 > **Observação sobre plano gratuito (Render):** serviços web podem hibernar após inatividade e levar alguns segundos para responder na primeira requisição (*cold start*).
