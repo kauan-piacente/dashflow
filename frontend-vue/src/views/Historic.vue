@@ -4,6 +4,7 @@ import { useRouter } from 'vue-router'
 import HistoricSkeleton from '../components/skeletons/HistoricSkeleton.vue'
 import { useAnalyticsStore } from '../stores/analyticsStore'
 import { useUiStore } from '../stores/uiStore'
+import { labelStatusLote } from '../utils/formatters'
 
 const router = useRouter()
 const analyticsStore = useAnalyticsStore()
@@ -20,6 +21,14 @@ onMounted(() => {
 async function atualizarLista() {
   erroAcao.value = ''
   await analyticsStore.carregarLotes(true)
+  if (analyticsStore.erroLotes) {
+    uiStore.mostrarToast({
+      tipo: 'error',
+      titulo: 'Erro ao atualizar',
+      mensagem: analyticsStore.erroLotes,
+    })
+    return
+  }
   uiStore.mostrarToast({
     tipo: 'info',
     mensagem: 'Histórico atualizado.',
@@ -88,7 +97,7 @@ function formatarData(iso) {
 function badgeStatus(status) {
   if (status === 'PROCESSADO') return 'border-green-200 bg-green-50 text-green-700'
   if (status === 'ERRO') return 'border-red-200 bg-red-50 text-red-700'
-  return 'border-amber-200 bg-amber-50 text-amber-700'
+  return 'border-amber-200 bg-amber-50 text-amber-800'
 }
 </script>
 
@@ -96,9 +105,9 @@ function badgeStatus(status) {
   <section class="mx-auto w-full max-w-6xl px-4 pb-10 pt-5 sm:px-8 sm:pt-6">
     <div class="mb-6 flex flex-col justify-between gap-4 sm:mb-8 sm:flex-row sm:items-end">
       <div>
-        <p class="text-[0.65rem] font-bold tracking-[0.16em] text-[#6b8b8a]">AUDITORIA E LOTES ETL</p>
+        <p class="text-xs font-bold tracking-[0.16em] text-[#3c6e71]">AUDITORIA E LOTES ETL</p>
         <h1 class="mt-1 text-2xl font-extrabold text-[#284b50] sm:text-3xl">Histórico de Planilhas</h1>
-        <p class="mt-1 text-sm text-[#6c7e7d]">
+        <p class="mt-1 text-sm text-[#557174]">
           Acompanhe os envios processados pelo backend Java e analisados pelo Python.
         </p>
       </div>
@@ -108,13 +117,13 @@ function badgeStatus(status) {
           type="button"
           :disabled="analyticsStore.carregandoLotes"
           @click="atualizarLista"
-          class="min-h-10 cursor-pointer rounded-full border border-[#dfe7e1] bg-white px-4 py-2 text-xs font-semibold text-[#557174] transition hover:bg-[#f7f8f3] disabled:opacity-60"
+          class="min-h-10 cursor-pointer rounded-full border border-[#dfe7e1] bg-white px-4 py-2 text-xs font-semibold text-[#557174] transition hover:bg-[#f7f8f3] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#284b50] disabled:opacity-60"
         >
           {{ analyticsStore.carregandoLotes ? 'Atualizando...' : 'Atualizar' }}
         </button>
         <RouterLink
           to="/upload"
-          class="inline-flex min-h-10 items-center rounded-full bg-[#284b50] px-5 py-2 text-xs font-bold text-white no-underline transition hover:bg-[#1f3d42]"
+          class="inline-flex min-h-10 items-center rounded-full bg-[#284b50] px-5 py-2 text-xs font-bold text-white no-underline transition hover:bg-[#1f3d42] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#284b50] focus-visible:ring-offset-2"
         >
           + Novo Upload
         </RouterLink>
@@ -122,11 +131,11 @@ function badgeStatus(status) {
     </div>
 
     <p
-      v-if="erroAcao || analyticsStore.erro"
+      v-if="erroAcao || analyticsStore.erroLotes"
       class="mb-6 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs font-semibold text-red-700"
       role="alert"
     >
-      {{ erroAcao || analyticsStore.erro }}
+      {{ erroAcao || analyticsStore.erroLotes }}
     </p>
 
     <!-- Skeleton Loading -->
@@ -138,12 +147,12 @@ function badgeStatus(status) {
       class="flex flex-col items-center justify-center rounded-2xl border border-dashed border-[#c7d6d0] bg-[#f7f8f3] px-6 py-14 text-center sm:py-16"
     >
       <h2 class="text-lg font-bold text-[#284b50]">Nenhum lote registrado</h2>
-      <p class="mt-2 max-w-md text-sm text-[#6c7e7d]">
+      <p class="mt-2 max-w-md text-sm text-[#557174]">
         Assim que você enviar uma planilha, o histórico completo de processamento e análise ficará salvo aqui.
       </p>
       <RouterLink
         to="/upload"
-        class="mt-6 inline-flex min-h-11 items-center rounded-full bg-[#284b50] px-6 py-2.5 text-xs font-bold text-white no-underline transition hover:bg-[#1f3d42]"
+        class="mt-6 inline-flex min-h-11 items-center rounded-full bg-[#284b50] px-6 py-2.5 text-xs font-bold text-white no-underline transition hover:bg-[#1f3d42] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#284b50] focus-visible:ring-offset-2"
       >
         Enviar planilha →
       </RouterLink>
@@ -152,7 +161,7 @@ function badgeStatus(status) {
     <template v-else>
       <!-- Tabela Desktop -->
       <div
-        class="hidden overflow-hidden rounded-2xl border border-[#dfe7e1] bg-white shadow-[0_10px_35px_rgba(40,75,99,0.06)] md:block"
+        class="hidden overflow-hidden rounded-2xl border border-[#dfe7e1] bg-white shadow-[0_10px_35px_rgba(40,75,80,0.06)] md:block"
       >
         <div class="overflow-x-auto">
           <table class="min-w-full text-left text-xs sm:text-sm">
@@ -171,9 +180,9 @@ function badgeStatus(status) {
                 :key="lote.id"
                 class="transition-colors hover:bg-[#fbfcfa]"
               >
-                <td class="px-5 py-4">
+                <td class="max-w-xs px-5 py-4">
                   <div class="flex flex-wrap items-center gap-2">
-                    <p class="font-bold text-[#284b50]">
+                    <p class="break-all font-bold text-[#284b50]">
                       #{{ lote.id }} — {{ lote.arquivoNome }}
                     </p>
                     <span
@@ -183,7 +192,7 @@ function badgeStatus(status) {
                       Ativo
                     </span>
                   </div>
-                  <p v-if="lote.mensagem" class="mt-0.5 text-xs text-[#718281]">{{ lote.mensagem }}</p>
+                  <p v-if="lote.mensagem" class="mt-0.5 text-xs text-[#557174]">{{ lote.mensagem }}</p>
                 </td>
                 <td class="whitespace-nowrap px-5 py-4 text-xs text-[#557174]">
                   {{ formatarData(lote.enviadoEm) }}
@@ -193,12 +202,12 @@ function badgeStatus(status) {
                     class="inline-flex rounded-full border px-2.5 py-0.5 text-[11px] font-semibold"
                     :class="badgeStatus(lote.status)"
                   >
-                    {{ lote.status }}
+                    {{ labelStatusLote(lote.status) }}
                   </span>
                 </td>
                 <td class="whitespace-nowrap px-5 py-4 text-center text-xs text-[#284b50]">
                   <strong class="text-green-700">{{ lote.linhasValidas }}</strong> / {{ lote.totalLinhas }}
-                  <span v-if="lote.linhasInvalidas > 0" class="block text-[11px] text-amber-700">
+                  <span v-if="lote.linhasInvalidas > 0" class="block text-[11px] text-amber-800">
                     {{ lote.linhasInvalidas }} inválida(s)
                   </span>
                 </td>
@@ -209,7 +218,7 @@ function badgeStatus(status) {
                       type="button"
                       :disabled="abrindoId === lote.id"
                       @click="abrirLote(lote.id, '/dashboard')"
-                      class="cursor-pointer rounded-full bg-[#284b50] px-3.5 py-1.5 text-xs font-semibold text-white transition hover:bg-[#1f3d42] disabled:opacity-60"
+                      class="cursor-pointer rounded-full bg-[#284b50] px-3.5 py-1.5 text-xs font-semibold text-white transition hover:bg-[#1f3d42] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#284b50] disabled:opacity-60"
                     >
                       {{ abrindoId === lote.id ? 'Abrindo...' : 'Dashboard' }}
                     </button>
@@ -218,7 +227,7 @@ function badgeStatus(status) {
                       type="button"
                       :disabled="abrindoId === lote.id"
                       @click="abrirLote(lote.id, '/insights')"
-                      class="cursor-pointer rounded-full border border-[#284b50] bg-white px-3.5 py-1.5 text-xs font-semibold text-[#284b50] transition hover:bg-[#f7f8f3] disabled:opacity-60"
+                      class="cursor-pointer rounded-full border border-[#284b50] bg-white px-3.5 py-1.5 text-xs font-semibold text-[#284b50] transition hover:bg-[#f7f8f3] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#284b50] disabled:opacity-60"
                     >
                       Insights
                     </button>
@@ -226,7 +235,7 @@ function badgeStatus(status) {
                       type="button"
                       :disabled="excluindoId === lote.id"
                       @click="excluirLote(lote)"
-                      class="cursor-pointer rounded-full border border-red-200 bg-white px-3 py-1.5 text-xs font-semibold text-red-600 transition hover:bg-red-50 disabled:opacity-60"
+                      class="cursor-pointer rounded-full border border-red-200 bg-white px-3 py-1.5 text-xs font-semibold text-red-600 transition hover:bg-red-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-red-500 disabled:opacity-60"
                     >
                       {{ excluindoId === lote.id ? 'Excluindo...' : 'Excluir' }}
                     </button>
@@ -258,13 +267,13 @@ function badgeStatus(status) {
                   Ativo
                 </span>
               </div>
-              <p class="mt-0.5 text-[11px] text-[#718281]">{{ formatarData(lote.enviadoEm) }}</p>
+              <p class="mt-0.5 text-[11px] text-[#557174]">{{ formatarData(lote.enviadoEm) }}</p>
             </div>
             <span
               class="shrink-0 rounded-full border px-2.5 py-0.5 text-[10px] font-semibold"
               :class="badgeStatus(lote.status)"
             >
-              {{ lote.status }}
+              {{ labelStatusLote(lote.status) }}
             </span>
           </div>
 
@@ -274,7 +283,7 @@ function badgeStatus(status) {
             <span>
               Válidas: <strong class="text-green-700">{{ lote.linhasValidas }}</strong> / {{ lote.totalLinhas }}
             </span>
-            <span v-if="lote.linhasInvalidas > 0" class="font-medium text-amber-700">
+            <span v-if="lote.linhasInvalidas > 0" class="font-medium text-amber-800">
               {{ lote.linhasInvalidas }} inválida(s)
             </span>
           </div>

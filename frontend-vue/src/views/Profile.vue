@@ -1,17 +1,15 @@
 <script setup>
-import { onMounted, reactive, ref } from 'vue'
+import { onMounted, onUnmounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import PasswordInput from '../components/PasswordInput.vue'
 import ProfileSkeleton from '../components/skeletons/ProfileSkeleton.vue'
 import { useAuthStore } from '../stores/authStore'
-import { useAnalyticsStore } from '../stores/analyticsStore'
-import { useUploadStore } from '../stores/uploadStore'
 import { useUiStore } from '../stores/uiStore'
+import { labelPerfilUsuario } from '../utils/formatters'
+import { validarSenha } from '../utils/validators'
 
 const router = useRouter()
 const authStore = useAuthStore()
-const analyticsStore = useAnalyticsStore()
-const uploadStore = useUploadStore()
 const uiStore = useUiStore()
 
 const profile = reactive({
@@ -27,17 +25,22 @@ const password = reactive({
 })
 
 const carregandoInicial = ref(!authStore.usuario)
+const erroCarregamento = ref('')
 const profileMessage = ref('')
 const profileError = ref('')
 const passwordMessage = ref('')
 const passwordError = ref('')
 const salvandoPerfil = ref(false)
 const salvandoSenha = ref(false)
+let profileTimer = null
+let passwordTimer = null
 
 const inputClass =
-  'h-11 w-full rounded-lg border border-[#d4dfda] bg-[#fbfcf9] px-3 text-sm text-[#203941] outline-none placeholder:text-sm placeholder:text-[#9aa8a5] focus:border-[#638b89] focus:ring-2 focus:ring-[#638b89]/20'
+  'h-11 w-full rounded-lg border border-[#d4dfda] bg-[#fbfcf9] px-3 text-sm text-[#203941] outline-none placeholder:text-sm placeholder:text-[#6c7e7d] focus:border-[#284b50] focus:ring-2 focus:ring-[#284b50]/20'
 
-onMounted(async () => {
+async function carregarDadosPerfil() {
+  erroCarregamento.value = ''
+  if (!authStore.usuario) carregandoInicial.value = true
   try {
     const dados = await authStore.carregarPerfil()
     if (dados) {
@@ -45,14 +48,26 @@ onMounted(async () => {
       profile.phone = dados.telefone || ''
       profile.email = dados.email || ''
     }
+  } catch (e) {
+    if (!authStore.usuario) {
+      erroCarregamento.value = e.message || 'Não foi possível carregar os dados do perfil.'
+    }
   } finally {
     carregandoInicial.value = false
   }
+}
+
+onMounted(carregarDadosPerfil)
+
+onUnmounted(() => {
+  if (profileTimer) clearTimeout(profileTimer)
+  if (passwordTimer) clearTimeout(passwordTimer)
 })
 
 async function saveProfile() {
   profileMessage.value = ''
   profileError.value = ''
+  if (profileTimer) clearTimeout(profileTimer)
 
   const emailAtual = (authStore.usuario?.email || '').trim().toLowerCase()
   const novoEmail = profile.email.trim().toLowerCase()
@@ -82,7 +97,9 @@ async function saveProfile() {
       titulo: 'Perfil atualizado',
       mensagem: 'Suas informações foram salvas.',
     })
-    setTimeout(() => (profileMessage.value = ''), 4000)
+    profileTimer = setTimeout(() => {
+      profileMessage.value = ''
+    }, 4000)
   } catch (e) {
     profileError.value = e.message || 'Erro ao atualizar perfil.'
   } finally {
@@ -93,8 +110,9 @@ async function saveProfile() {
 async function changePassword() {
   passwordMessage.value = ''
   passwordError.value = ''
+  if (passwordTimer) clearTimeout(passwordTimer)
 
-  if (!/^(?=.*[A-Za-z])(?=.*\d).{8,72}$/.test(password.next)) {
+  if (!validarSenha(password.next)) {
     passwordError.value = 'A nova senha precisa ter de 8 a 72 caracteres com letras e números.'
     return
   }
@@ -127,7 +145,9 @@ async function changePassword() {
       titulo: 'Senha atualizada',
       mensagem: passwordMessage.value,
     })
-    setTimeout(() => (passwordMessage.value = ''), 4000)
+    passwordTimer = setTimeout(() => {
+      passwordMessage.value = ''
+    }, 4000)
   } catch (e) {
     passwordError.value = e.message || 'Erro ao alterar senha.'
   } finally {
@@ -146,8 +166,6 @@ async function logout() {
   if (!confirmado) return
 
   authStore.logout()
-  analyticsStore.limpar()
-  uploadStore.limparArquivo()
   uiStore.mostrarToast({
     tipo: 'info',
     mensagem: 'Sua sessão foi encerrada com segurança.',
@@ -157,11 +175,11 @@ async function logout() {
 </script>
 
 <template>
-  <main class="min-h-[calc(100dvh-72px)] bg-white text-[#233f47]">
+  <div class="min-h-[calc(100dvh-72px)] bg-white text-[#233f47]">
     <div class="mx-auto w-full max-w-2xl px-4 pb-10 pt-5 sm:px-8 sm:pt-7">
-      <nav class="mb-6 flex items-center justify-between sm:mb-8">
+      <nav class="mb-6 flex items-center justify-between sm:mb-8" aria-label="Navegação auxiliar">
         <RouterLink
-          class="inline-flex min-h-9 items-center gap-2 text-xs font-medium text-[#557174] no-underline transition-colors hover:text-[#233f47]"
+          class="inline-flex min-h-9 items-center gap-2 text-xs font-medium text-[#557174] no-underline transition-colors hover:text-[#233f47] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#284b50]"
           to="/dashboard"
         >
           <span class="text-base" aria-hidden="true">←</span>
@@ -170,12 +188,27 @@ async function logout() {
       </nav>
 
       <header class="mb-6">
-        <p class="mb-2 text-[0.58rem] font-bold tracking-[0.14em] text-[#6b8b8a]">MINHA CONTA</p>
+        <p class="mb-2 text-xs font-bold tracking-[0.14em] text-[#3c6e71]">MINHA CONTA</p>
         <h1 class="text-2xl font-extrabold tracking-tight text-[#284b50] sm:text-4xl">Perfil</h1>
-        <p class="mt-2 text-sm text-[#6c7e7d]">Mantenha seus dados de acesso atualizados.</p>
+        <p class="mt-2 text-sm text-[#557174]">Mantenha seus dados de acesso atualizados.</p>
       </header>
 
       <ProfileSkeleton v-if="carregandoInicial" />
+
+      <div
+        v-else-if="erroCarregamento"
+        class="rounded-2xl border border-red-200 bg-red-50 p-6 text-center"
+        role="alert"
+      >
+        <p class="text-sm font-semibold text-red-700">{{ erroCarregamento }}</p>
+        <button
+          type="button"
+          @click="carregarDadosPerfil"
+          class="mt-4 min-h-10 cursor-pointer rounded-full bg-[#284b50] px-5 py-2 text-xs font-bold text-white transition hover:bg-[#1f3d42]"
+        >
+          Tentar novamente
+        </button>
+      </div>
 
       <div v-else class="flex flex-col gap-6">
         <!-- Dados pessoais -->
@@ -185,15 +218,15 @@ async function logout() {
         >
           <div class="mb-6 flex flex-wrap items-start justify-between gap-3">
             <div>
-              <p class="mb-2 text-[0.58rem] font-bold tracking-[0.14em] text-[#6b8b8a]">DADOS PESSOAIS</p>
+              <p class="mb-2 text-xs font-bold tracking-[0.14em] text-[#3c6e71]">DADOS PESSOAIS</p>
               <h2 class="text-xl font-semibold text-[#233f47] sm:text-2xl">Suas informações</h2>
-              <p class="mt-1.5 text-sm text-[#718281]">Esses dados são usados para identificar sua conta.</p>
+              <p class="mt-1.5 text-sm text-[#557174]">Esses dados são usados para identificar sua conta.</p>
             </div>
             <span
               v-if="authStore.usuario?.perfil"
               class="rounded-full bg-[#e8efea] px-3 py-1 text-[11px] font-bold text-[#284b50]"
             >
-              {{ authStore.usuario.perfil }}
+              {{ labelPerfilUsuario(authStore.usuario.perfil) }}
             </span>
           </div>
 
@@ -226,7 +259,7 @@ async function logout() {
             </div>
 
             <div>
-              <label class="mb-1.5 block text-xs font-bold text-[#3d5558]" for="email">EMAIL</label>
+              <label class="mb-1.5 block text-xs font-bold text-[#3d5558]" for="email">E-MAIL</label>
               <input
                 id="email"
                 v-model="profile.email"
@@ -242,21 +275,21 @@ async function logout() {
 
           <p
             v-if="profileError"
-            class="mt-4 rounded-lg border border-[#e6c9c4] bg-[#fbf1ef] px-3 py-2 text-xs font-semibold text-[#8a3d33]"
+            class="mt-4 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-semibold text-red-700"
             role="alert"
           >
             {{ profileError }}
           </p>
           <p
             v-if="profileMessage"
-            class="mt-4 rounded-lg border border-[#dfe7e1] bg-[#e8efea] px-3 py-2 text-xs font-semibold text-[#3d5558]"
+            class="mt-4 rounded-lg border border-[#dfe7e1] bg-[#e8efea] px-3 py-2 text-xs font-semibold text-[#284b50]"
             role="status"
           >
             {{ profileMessage }}
           </p>
 
           <button
-            class="mt-6 flex h-11 w-full cursor-pointer items-center justify-between rounded-lg border-0 bg-[#284b50] px-4 text-sm font-bold text-white transition duration-200 hover:bg-[#1f3d42] disabled:opacity-60"
+            class="mt-6 flex h-11 w-full cursor-pointer items-center justify-between rounded-lg border-0 bg-[#284b50] px-4 text-sm font-bold text-white transition duration-200 hover:bg-[#1f3d42] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#284b50] focus-visible:ring-offset-2 disabled:opacity-60"
             type="submit"
             :disabled="salvandoPerfil"
           >
@@ -271,9 +304,9 @@ async function logout() {
           @submit.prevent="changePassword"
         >
           <div class="mb-6">
-            <p class="mb-2 text-[0.58rem] font-bold tracking-[0.14em] text-[#6b8b8a]">SEGURANÇA</p>
+            <p class="mb-2 text-xs font-bold tracking-[0.14em] text-[#3c6e71]">SEGURANÇA</p>
             <h2 class="text-xl font-semibold text-[#233f47] sm:text-2xl">Alterar senha</h2>
-            <p class="mt-1.5 text-sm text-[#718281]">Use de 8 a 72 caracteres com letras e números.</p>
+            <p class="mt-1.5 text-sm text-[#557174]">Use de 8 a 72 caracteres com letras e números.</p>
           </div>
 
           <div class="grid grid-cols-1 gap-x-5 gap-y-4 sm:grid-cols-2">
@@ -318,21 +351,21 @@ async function logout() {
 
           <p
             v-if="passwordError"
-            class="mt-4 rounded-lg border border-[#e6c9c4] bg-[#fbf1ef] px-3 py-2 text-xs font-semibold text-[#8a3d33]"
+            class="mt-4 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-semibold text-red-700"
             role="alert"
           >
             {{ passwordError }}
           </p>
           <p
             v-if="passwordMessage"
-            class="mt-4 rounded-lg border border-[#dfe7e1] bg-[#e8efea] px-3 py-2 text-xs font-semibold text-[#3d5558]"
+            class="mt-4 rounded-lg border border-[#dfe7e1] bg-[#e8efea] px-3 py-2 text-xs font-semibold text-[#284b50]"
             role="status"
           >
             {{ passwordMessage }}
           </p>
 
           <button
-            class="mt-6 flex h-11 w-full cursor-pointer items-center justify-between rounded-lg border-0 bg-[#284b50] px-4 text-sm font-bold text-white transition duration-200 hover:bg-[#1f3d42] disabled:opacity-60"
+            class="mt-6 flex h-11 w-full cursor-pointer items-center justify-between rounded-lg border-0 bg-[#284b50] px-4 text-sm font-bold text-white transition duration-200 hover:bg-[#1f3d42] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#284b50] focus-visible:ring-offset-2 disabled:opacity-60"
             type="submit"
             :disabled="salvandoSenha"
           >
@@ -347,10 +380,10 @@ async function logout() {
         >
           <div>
             <h2 class="text-lg font-semibold text-[#233f47]">Sair da conta</h2>
-            <p class="mt-1 text-sm text-[#718281]">Encerre sua sessão neste dispositivo.</p>
+            <p class="mt-1 text-sm text-[#557174]">Encerre sua sessão neste dispositivo.</p>
           </div>
           <button
-            class="h-11 w-full shrink-0 cursor-pointer rounded-lg border border-[#d4dfda] bg-white px-5 text-sm font-bold text-[#284b50] transition duration-200 hover:bg-[#f7f8f3] sm:w-auto"
+            class="h-11 w-full shrink-0 cursor-pointer rounded-lg border border-[#d4dfda] bg-white px-5 text-sm font-bold text-[#284b50] transition duration-200 hover:bg-[#f7f8f3] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#284b50] sm:w-auto"
             type="button"
             @click="logout"
           >
@@ -359,5 +392,5 @@ async function logout() {
         </section>
       </div>
     </div>
-  </main>
+  </div>
 </template>

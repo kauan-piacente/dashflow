@@ -1,13 +1,17 @@
 <script setup>
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
+import { Chart as ChartJS, CategoryScale, LinearScale, BarElement, Tooltip } from 'chart.js'
+import ChartDataLabels from 'chartjs-plugin-datalabels'
+import { Bar } from 'vue-chartjs'
+import LoteSelector from '../components/LoteSelector.vue'
 import InsightsSkeleton from '../components/skeletons/InsightsSkeleton.vue'
 import { useAnalyticsStore } from '../stores/analyticsStore'
 import { useUiStore } from '../stores/uiStore'
-import { Chart as ChartJS, CategoryScale, LinearScale, BarElement, Tooltip } from 'chart.js'
-import { Bar } from 'vue-chartjs'
+import { formatarMesCurtoAno, formatarMoedaCurta } from '../utils/formatters'
 
 ChartJS.register(CategoryScale, LinearScale, BarElement, Tooltip)
+ChartJS.defaults.font.family = "'Montserrat Alternates', system-ui, -apple-system, sans-serif"
 
 const router = useRouter()
 const analyticsStore = useAnalyticsStore()
@@ -68,7 +72,7 @@ const overview = computed(() => {
     nivelA
       ? {
           id: 4,
-          title: 'Receita Tier A',
+          title: 'Receita Nível A',
           value: `${String(nivelA.percentualFaturamento ?? 0).replace('.', ',')}%`,
           sub: `${nivelA.clientes} clientes (${String(nivelA.percentual ?? 0).replace('.', ',')}% da base)`,
         }
@@ -83,14 +87,14 @@ const overview = computed(() => {
 
 const descricoesNivel = {
   A: 'Clientes de alto valor estratégico. Foco em retenção, atendimento dedicado e expansão de soluções corporativas.',
-  B: 'Base intermediária com forte potencial de cross-sell de novos módulos e evolução para Tier A.',
+  B: 'Base intermediária com forte potencial de cross-sell de novos módulos e evolução para o Nível A.',
   C: 'Carteira de entrada com foco em eficiência operacional, pacotes padronizados e escala.',
 }
 
-const coresNivel = {
-  A: 'bg-[#284b63]',
+const coresNivelBadge = {
+  A: 'bg-[#284b50]',
   B: 'bg-[#3c6e71]',
-  C: 'bg-[#353535]',
+  C: 'bg-[#8cb3ad]',
 }
 
 const clientTiers = computed(() =>
@@ -101,20 +105,17 @@ const clientTiers = computed(() =>
     percentualFaturamento: n.percentualFaturamento,
     faturamento: formatarMoedaCurta(n.faturamentoTotal),
     ticketMedio: formatarMoedaCurta(n.media),
-    description: descricoesNivel[n.nivel] || 'Segmento analisado na Curva ABC.',
-    color: coresNivel[n.nivel] || 'bg-[#284b63]',
+    description: descricoesNivel[n.nivel] || 'Grupo analisado na distribuição por nível de cliente.',
+    color: coresNivelBadge[n.nivel] || 'bg-[#284b50]',
   }))
 )
 
-const mesesGrafico = computed(() => {
-  const ultimos = porMes.value.slice(-6)
-  const maxFat = Math.max(...ultimos.map((m) => m.faturamento || 0), 1)
-  return ultimos.map((m) => ({
+const mesesGrafico = computed(() =>
+  porMes.value.slice(-6).map((m) => ({
     ...m,
-    label: formatarMesCurto(m.mes),
-    altura: Math.max(10, Math.round(((m.faturamento || 0) / maxFat) * 100)),
+    label: formatarMesCurtoAno(m.mes),
   }))
-})
+)
 
 const mesDestaque = computed(() => {
   if (!mesesGrafico.value.length) return null
@@ -124,8 +125,14 @@ const mesDestaque = computed(() => {
   return { ...mesesGrafico.value[idx], idx }
 })
 
-async function trocarLote(event) {
-  const id = Number(event.target.value)
+async function recarregarTudo() {
+  await Promise.all([
+    analyticsStore.carregarLotes(true),
+    analyticsStore.carregarUltimoLote(true),
+  ])
+}
+
+async function trocarLote(id) {
   if (!id) return
   mesSelecionadoIdx.value = null
   try {
@@ -150,7 +157,6 @@ function selecionarMes(idx) {
   mesSelecionadoIdx.value = idx
 }
 
-// Gráfico de barras horizontais — padrões de contratação
 const servicosData = computed(() => ({
   labels: porServico.value.map((s) => s.servico),
   datasets: [
@@ -169,8 +175,20 @@ const servicosOptions = computed(() => ({
   indexAxis: 'y',
   responsive: true,
   maintainAspectRatio: false,
+  layout: { padding: { right: 64 } },
   plugins: {
     legend: { display: false },
+    datalabels: {
+      anchor: 'end',
+      align: 'right',
+      offset: 6,
+      color: '#284b50',
+      font: { weight: '700', size: 11 },
+      formatter: (_val, ctx) => {
+        const s = porServico.value[ctx.dataIndex]
+        return s ? `${s.percentual}% (${s.contratos})` : ''
+      },
+    },
     tooltip: {
       callbacks: {
         label: (ctx) => {
@@ -183,25 +201,38 @@ const servicosOptions = computed(() => ({
   scales: {
     x: {
       min: 0,
-      max: 100,
+      max: 115,
       grid: { color: '#f0f4f1' },
-      ticks: { color: '#718281', callback: (v) => `${v}%` },
+      ticks: {
+        color: '#557174',
+        stepSize: 25,
+        callback: (v) => (v <= 100 ? `${v}%` : ''),
+      },
     },
-    y: { grid: { display: false }, ticks: { color: '#353535', font: { weight: '600' } } },
+    y: {
+      grid: { display: false },
+      ticks: {
+        color: '#233f47',
+        font: { weight: '600', size: 11 },
+        callback(_val, idx) {
+          const label = porServico.value[idx]?.servico || ''
+          return label.length > 20 ? `${label.slice(0, 19)}…` : label
+        },
+      },
+    },
   },
 }))
 
 const alturaServicos = computed(() => `${Math.max(160, porServico.value.length * 44)}px`)
 
-// Gráfico de colunas — evolução mensal (clicável)
 const mesesData = computed(() => ({
   labels: mesesGrafico.value.map((m) => m.label),
   datasets: [
     {
       label: 'Faturamento',
       data: mesesGrafico.value.map((m) => m.faturamento || 0),
-      backgroundColor: mesesGrafico.value.map((_, i) => (mesDestaque.value?.idx === i ? '#F7F8F3' : '#3c6e71')),
-      hoverBackgroundColor: mesesGrafico.value.map((_, i) => (mesDestaque.value?.idx === i ? '#F7F8F3' : '#527d80')),
+      backgroundColor: mesesGrafico.value.map((_, i) => (mesDestaque.value?.idx === i ? '#f7f8f3' : '#3c6e71')),
+      hoverBackgroundColor: mesesGrafico.value.map((_, i) => (mesDestaque.value?.idx === i ? '#f7f8f3' : '#527d80')),
       borderRadius: { topLeft: 6, topRight: 6 },
       borderSkipped: 'bottom',
     },
@@ -219,8 +250,9 @@ const mesesOptions = computed(() => ({
   },
   plugins: {
     legend: { display: false },
+    datalabels: { display: false },
     tooltip: {
-      backgroundColor: '#353535',
+      backgroundColor: '#233f47',
       callbacks: {
         label: (ctx) => {
           const m = mesesGrafico.value[ctx.dataIndex]
@@ -233,35 +265,15 @@ const mesesOptions = computed(() => ({
     x: {
       grid: { display: false },
       border: { color: '#3c6e71' },
-      ticks: { color: '#d9d9d9', font: { weight: '700' } },
+      ticks: { color: '#dfe7e1', font: { weight: '700', size: 11 } },
     },
     y: { display: false, beginAtZero: true },
   },
 }))
-
-function formatarMoedaCurta(valor) {
-  if (valor === null || valor === undefined) return '—'
-  const num = Number(valor)
-  if (!Number.isFinite(num)) return '—'
-  if (num >= 1_000_000) {
-    return `R$ ${(num / 1_000_000).toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 2 })}M`
-  }
-  if (num >= 1_000) {
-    return `R$ ${(num / 1_000).toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}K`
-  }
-  return num.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
-}
-
-function formatarMesCurto(ym) {
-  if (!ym || !ym.includes('-')) return ym || ''
-  const [, mes] = ym.split('-')
-  const nomes = ['JAN', 'FEV', 'MAR', 'ABR', 'MAI', 'JUN', 'JUL', 'AGO', 'SET', 'OUT', 'NOV', 'DEZ']
-  return nomes[Number(mes) - 1] || mes
-}
 </script>
 
 <template>
-  <div class="flex min-h-[calc(100dvh-72px)] flex-col bg-white text-[#353535]">
+  <div class="flex min-h-[calc(100dvh-72px)] flex-col bg-white text-[#233f47]">
     <div class="mx-auto w-full max-w-6xl flex-grow px-4 py-6 sm:px-8 sm:py-8">
       <!-- Skeleton Loading -->
       <InsightsSkeleton v-if="analyticsStore.carregando" />
@@ -270,12 +282,13 @@ function formatarMesCurto(ym) {
       <div
         v-else-if="analyticsStore.erro"
         class="rounded-2xl border border-red-200 bg-red-50 p-6 text-center"
+        role="alert"
       >
         <p class="text-sm font-semibold text-red-700">{{ analyticsStore.erro }}</p>
         <button
           type="button"
-          @click="analyticsStore.carregarUltimoLote(true)"
-          class="mt-4 min-h-10 cursor-pointer rounded-full bg-[#284b63] px-5 py-2 text-xs font-bold text-white transition hover:bg-[#1f3a4d]"
+          @click="recarregarTudo"
+          class="mt-4 min-h-10 cursor-pointer rounded-full bg-[#284b50] px-5 py-2 text-xs font-bold text-white transition hover:bg-[#1f3d42] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#284b50] focus-visible:ring-offset-2"
         >
           Tentar novamente
         </button>
@@ -286,14 +299,14 @@ function formatarMesCurto(ym) {
         v-else-if="!analyticsStore.temDados"
         class="flex flex-col items-center justify-center rounded-2xl border border-dashed border-[#c7d6d0] bg-[#f7f8f3] px-6 py-14 text-center sm:py-16"
       >
-        <h2 class="text-xl font-bold text-[#284b63]">Nenhum insight disponível ainda</h2>
-        <p class="mt-2 max-w-md text-sm text-[#6c7e7d]">
-          Envie uma planilha na tela de Upload para gerar indicadores da carteira, curva ABC e recomendações automáticas.
+        <h2 class="text-xl font-bold text-[#284b50]">Nenhum insight disponível ainda</h2>
+        <p class="mt-2 max-w-md text-sm text-[#557174]">
+          Envie uma planilha na tela de Upload para gerar indicadores da carteira, distribuição por nível e recomendações automáticas.
         </p>
         <button
           type="button"
           @click="router.push('/upload')"
-          class="mt-6 min-h-11 cursor-pointer rounded-full bg-[#284b63] px-6 py-2.5 text-sm font-bold text-white transition hover:bg-[#1f3a4d]"
+          class="mt-6 min-h-11 cursor-pointer rounded-full bg-[#284b50] px-6 py-2.5 text-sm font-bold text-white transition hover:bg-[#1f3d42] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#284b50] focus-visible:ring-offset-2"
         >
           Ir para Upload →
         </button>
@@ -303,35 +316,19 @@ function formatarMesCurto(ym) {
         <!-- Cabeçalho do lote -->
         <div class="mb-7 flex flex-col justify-between gap-4 sm:mb-8 sm:flex-row sm:items-end">
           <div>
-            <p class="text-[0.65rem] font-bold tracking-[0.16em] text-[#3c6e71]">ANÁLISE ESTATÍSTICA EM PYTHON</p>
-            <h1 class="mt-1 text-2xl font-extrabold text-[#284b63] sm:text-3xl">Insights da Carteira</h1>
-            <p class="mt-1 text-xs text-[#6c7e7d]">
+            <p class="text-xs font-bold tracking-[0.16em] text-[#3c6e71]">ANÁLISE ESTATÍSTICA</p>
+            <h1 class="mt-1 text-2xl font-extrabold text-[#284b50] sm:text-3xl">Insights da Carteira</h1>
+            <p class="mt-1 text-xs text-[#557174]">
               Base: <strong class="break-all">{{ analyticsStore.loteAtual?.arquivoNome }}</strong>
               <span v-if="analyticsStore.loteAtual?.loteId"> • Lote #{{ analyticsStore.loteAtual.loteId }}</span>
             </p>
           </div>
 
-          <div
-            v-if="lotesProcessados.length"
-            class="inline-flex min-h-11 w-full items-center gap-2 rounded-full border border-[#dfe7e1] bg-white px-4 py-2 text-xs font-semibold text-[#557174] shadow-sm sm:w-auto sm:text-sm"
-          >
-            <svg class="h-4 w-4 shrink-0 text-[#6b8b8a]" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-              <rect x="3" y="4" width="18" height="18" rx="2" ry="2" stroke-width="2" />
-              <line x1="16" y1="2" x2="16" y2="6" stroke-width="2" />
-              <line x1="8" y1="2" x2="8" y2="6" stroke-width="2" />
-              <line x1="3" y1="10" x2="21" y2="10" stroke-width="2" />
-            </svg>
-            <select
-              aria-label="Selecionar planilha analisada"
-              :value="analyticsStore.loteAtual?.loteId"
-              @change="trocarLote"
-              class="min-w-0 flex-1 cursor-pointer border-0 bg-transparent text-xs font-semibold text-[#284b63] outline-none sm:max-w-56 sm:text-sm"
-            >
-              <option v-for="lote in lotesProcessados" :key="lote.id" :value="lote.id">
-                #{{ lote.id }} — {{ lote.arquivoNome }}
-              </option>
-            </select>
-          </div>
+          <LoteSelector
+            :lotes="lotesProcessados"
+            :lote-atual-id="analyticsStore.loteAtual?.loteId"
+            @trocar="trocarLote"
+          />
         </div>
 
         <!-- KPI Overview -->
@@ -339,27 +336,27 @@ function formatarMesCurto(ym) {
           <div
             v-for="item in overview"
             :key="item.id"
-            class="rounded-2xl border border-[#d9d9d9] bg-white p-5 shadow-[0_4px_20px_rgba(40,75,80,0.05)] transition-transform hover:-translate-y-0.5 sm:p-6"
+            class="rounded-2xl border border-[#dfe7e1] bg-white p-5 shadow-[0_4px_20px_rgba(40,75,80,0.05)] transition-transform hover:-translate-y-0.5 sm:p-6"
           >
-            <h3 class="text-sm font-semibold text-[#353535]/70">{{ item.title }}</h3>
-            <p class="mt-2.5 text-2xl font-bold text-[#284b63] sm:mt-3 sm:text-3xl">{{ item.value }}</p>
+            <h2 class="text-sm font-semibold text-[#557174]">{{ item.title }}</h2>
+            <p class="mt-2.5 text-2xl font-bold text-[#284b50] sm:mt-3 sm:text-3xl">{{ item.value }}</p>
             <p class="mt-2 text-xs font-semibold text-[#3c6e71]">{{ item.sub }}</p>
           </div>
         </section>
 
-        <!-- Insights em Linguagem Natural gerados pelo Python -->
+        <!-- Insights em Linguagem Natural -->
         <section
           v-if="insights.length"
           class="mb-8 rounded-2xl border border-[#dfe7e1] bg-[#f7f8f3] p-5 sm:mb-10 sm:p-8"
         >
           <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
             <div>
-              <h2 class="text-lg font-bold text-[#284b63] sm:text-xl">Diagnóstico Automático</h2>
+              <h2 class="text-lg font-bold text-[#284b50] sm:text-xl">Diagnóstico Automático</h2>
               <p class="mt-1 text-xs text-[#557174]">
-                Conclusões geradas pelo módulo <code>insights.py</code> a partir dos dados tratados.
+                Conclusões geradas automaticamente a partir dos dados tratados da carteira.
               </p>
             </div>
-            <span class="rounded-full bg-white px-3 py-1 text-xs font-bold text-[#284b63] shadow-sm">
+            <span class="rounded-full bg-white px-3 py-1 text-xs font-bold text-[#284b50] shadow-sm">
               {{ insights.length }} insights
             </span>
           </div>
@@ -371,7 +368,7 @@ function formatarMesCurto(ym) {
               class="flex items-start gap-3 rounded-xl border border-[#dfe7e1] bg-white p-4 text-sm leading-relaxed text-[#233f47]"
             >
               <span
-                class="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#284b63] text-xs font-bold text-white"
+                class="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#284b50] text-xs font-bold text-white"
               >
                 {{ idx + 1 }}
               </span>
@@ -382,10 +379,10 @@ function formatarMesCurto(ym) {
 
         <div class="grid gap-6 sm:gap-8 lg:grid-cols-2">
           <!-- Oportunidades por Nível de Cliente -->
-          <section class="rounded-2xl border border-[#d9d9d9] bg-white p-5 shadow-[0_4px_20px_rgba(40,75,80,0.05)] sm:p-8">
+          <section class="rounded-2xl border border-[#dfe7e1] bg-white p-5 shadow-[0_4px_20px_rgba(40,75,80,0.05)] sm:p-8">
             <div class="mb-6 sm:mb-8">
-              <h2 class="text-xl font-bold text-[#284b63] sm:text-2xl">Oportunidades por Nível</h2>
-              <p class="mt-1 text-sm text-[#353535]/70">Análise de clientes ativos segmentados na Curva ABC.</p>
+              <h2 class="text-xl font-bold text-[#284b50] sm:text-2xl">Oportunidades por Nível</h2>
+              <p class="mt-1 text-sm text-[#557174]">Distribuição de clientes ativos por nível informado na carteira.</p>
             </div>
 
             <div class="space-y-6 sm:space-y-8">
@@ -398,30 +395,30 @@ function formatarMesCurto(ym) {
                 >
                   {{ tier.tier }}
                 </div>
-                <div class="min-w-0 flex-1 border-b border-[#d9d9d9] pb-5 last:border-0 last:pb-0 sm:pb-6">
+                <div class="min-w-0 flex-1 border-b border-[#dfe7e1] pb-5 last:border-0 last:pb-0 sm:pb-6">
                   <div class="mb-1 flex flex-wrap items-center justify-between gap-2">
-                    <h3 class="text-base font-bold text-[#284b63] sm:text-lg">Clientes Tier {{ tier.tier }}</h3>
+                    <h3 class="text-base font-bold text-[#284b50] sm:text-lg">Clientes Nível {{ tier.tier }}</h3>
                     <span
-                      class="rounded-full border border-[#d9d9d9] bg-[#F7F8F3] px-2.5 py-1 text-xs font-bold text-[#3c6e71] sm:px-3"
+                      class="rounded-full border border-[#dfe7e1] bg-[#f7f8f3] px-2.5 py-1 text-xs font-bold text-[#3c6e71] sm:px-3"
                     >
                       {{ tier.clients }} ativos ({{ tier.percentual }}%)
                     </span>
                   </div>
-                  <p class="mt-2 text-sm leading-relaxed text-[#353535]/80">{{ tier.description }}</p>
+                  <p class="mt-2 text-sm leading-relaxed text-[#233f47]/85">{{ tier.description }}</p>
                   <div class="mt-4 flex flex-wrap gap-2">
                     <div
-                      class="inline-flex items-center gap-2 rounded-lg border border-[#d9d9d9] bg-[#F7F8F3] px-3 py-1.5"
+                      class="inline-flex items-center gap-2 rounded-lg border border-[#dfe7e1] bg-[#f7f8f3] px-3 py-1.5"
                     >
-                      <span class="text-xs font-bold text-[#353535]/60">Faturamento:</span>
+                      <span class="text-xs font-bold text-[#557174]">Faturamento:</span>
                       <span class="text-xs font-bold text-[#3c6e71] sm:text-sm">
                         {{ tier.faturamento }} ({{ tier.percentualFaturamento }}%)
                       </span>
                     </div>
                     <div
-                      class="inline-flex items-center gap-2 rounded-lg border border-[#d9d9d9] bg-[#F7F8F3] px-3 py-1.5"
+                      class="inline-flex items-center gap-2 rounded-lg border border-[#dfe7e1] bg-[#f7f8f3] px-3 py-1.5"
                     >
-                      <span class="text-xs font-bold text-[#353535]/60">Média:</span>
-                      <span class="text-xs font-bold text-[#284b63] sm:text-sm">{{ tier.ticketMedio }}</span>
+                      <span class="text-xs font-bold text-[#557174]">Média:</span>
+                      <span class="text-xs font-bold text-[#284b50] sm:text-sm">{{ tier.ticketMedio }}</span>
                     </div>
                   </div>
                 </div>
@@ -433,43 +430,75 @@ function formatarMesCurto(ym) {
           <section class="flex flex-col gap-6 sm:gap-8">
             <!-- Padrões -->
             <div
-              class="flex-1 rounded-2xl border border-[#d9d9d9] bg-white p-5 shadow-[0_4px_20px_rgba(40,75,80,0.05)] sm:p-8"
+              class="flex-1 rounded-2xl border border-[#dfe7e1] bg-white p-5 shadow-[0_4px_20px_rgba(40,75,80,0.05)] sm:p-8"
             >
               <div class="mb-6 sm:mb-8">
-                <h2 class="text-xl font-bold text-[#284b63] sm:text-2xl">Padrões de Contratação</h2>
-                <p class="mt-1 text-sm text-[#353535]/70">Adesão dos serviços na carteira analisada.</p>
+                <h2 class="text-xl font-bold text-[#284b50] sm:text-2xl">Padrões de Contratação</h2>
+                <p class="mt-1 text-sm text-[#557174]">Adesão dos serviços na carteira analisada.</p>
               </div>
 
-              <div class="relative w-full" :style="{ height: alturaServicos }">
-                <Bar :data="servicosData" :options="servicosOptions" role="img" aria-label="Adesão dos serviços" />
+              <div v-if="porServico.length" class="relative w-full" :style="{ height: alturaServicos }">
+                <Bar
+                  :data="servicosData"
+                  :options="servicosOptions"
+                  :plugins="[ChartDataLabels]"
+                  role="img"
+                  aria-label="Adesão dos serviços na carteira"
+                />
               </div>
+              <p v-else class="py-8 text-center text-xs text-[#557174]">
+                Nenhum serviço contratado neste lote.
+              </p>
             </div>
 
             <!-- Evolução de Faturamento por Mês -->
-            <div class="relative flex-1 overflow-hidden rounded-2xl bg-[#284b63] p-5 text-white shadow-lg sm:p-8">
-              <div class="absolute -right-10 -top-10 h-40 w-40 rounded-full bg-[#3c6e71]/30 blur-2xl"></div>
+            <div class="relative flex-1 overflow-hidden rounded-2xl bg-[#284b50] p-5 text-white shadow-lg sm:p-8">
+              <div class="absolute -right-10 -top-10 h-40 w-40 rounded-full bg-[#3c6e71]/35 blur-2xl"></div>
 
               <div class="relative z-10">
                 <div class="flex flex-wrap items-start justify-between gap-3">
                   <div>
                     <h2 class="text-xl font-bold sm:text-2xl">Evolução de Faturamento</h2>
-                    <p class="mt-1.5 text-xs text-[#d9d9d9] sm:text-sm">
-                      Toque em uma barra para ver detalhes do mês.
+                    <p class="mt-1.5 text-xs text-[#dfe7e1] sm:text-sm">
+                      Selecione um mês abaixo ou toque em uma barra para ver detalhes.
                     </p>
                   </div>
                   <div
                     v-if="mesDestaque"
                     class="rounded-xl bg-white/10 px-3 py-1.5 text-right text-xs backdrop-blur-sm"
                   >
-                    <span class="font-bold text-[#F7F8F3]">{{ mesDestaque.label }}:</span>
+                    <span class="font-bold text-[#f7f8f3]">{{ mesDestaque.label }}:</span>
                     <span class="ml-1 font-extrabold">{{ formatarMoedaCurta(mesDestaque.faturamento) }}</span>
-                    <span class="ml-1 text-[#d9d9d9]">({{ mesDestaque.clientes }})</span>
+                    <span class="ml-1 text-[#dfe7e1]">({{ mesDestaque.clientes }})</span>
                   </div>
                 </div>
 
-                <div v-if="mesesGrafico.length" class="relative mt-6 h-44 w-full">
-                  <Bar :data="mesesData" :options="mesesOptions" role="img" aria-label="Evolução de faturamento por mês" />
-                </div>
+                <template v-if="mesesGrafico.length">
+                  <div class="relative mt-6 h-44 w-full">
+                    <Bar :data="mesesData" :options="mesesOptions" role="img" aria-label="Evolução de faturamento por mês" />
+                  </div>
+                  <!-- Controles acessíveis por teclado sincronizados com o gráfico -->
+                  <div class="mt-3 flex flex-wrap gap-1.5" role="group" aria-label="Selecionar mês de faturamento">
+                    <button
+                      v-for="(m, idx) in mesesGrafico"
+                      :key="m.mes"
+                      type="button"
+                      @click="selecionarMes(idx)"
+                      :aria-pressed="mesDestaque?.idx === idx"
+                      class="cursor-pointer rounded-full px-2.5 py-1 text-[11px] font-bold transition focus:outline-none focus-visible:ring-2 focus-visible:ring-white"
+                      :class="
+                        mesDestaque?.idx === idx
+                          ? 'bg-[#f7f8f3] text-[#284b50]'
+                          : 'bg-white/10 text-[#dfe7e1] hover:bg-white/20'
+                      "
+                    >
+                      {{ m.label }}
+                    </button>
+                  </div>
+                </template>
+                <p v-else class="py-10 text-center text-xs text-[#dfe7e1]">
+                  Nenhum dado mensal disponível neste lote.
+                </p>
               </div>
             </div>
           </section>
@@ -480,14 +509,14 @@ function formatarMesCurto(ym) {
           <!-- Top 5 Clientes -->
           <section
             v-if="topClientes.length"
-            class="rounded-2xl border border-[#d9d9d9] bg-white p-5 shadow-[0_4px_20px_rgba(40,75,80,0.05)] sm:p-6"
+            class="rounded-2xl border border-[#dfe7e1] bg-white p-5 shadow-[0_4px_20px_rgba(40,75,80,0.05)] sm:p-6"
           >
-            <h2 class="text-lg font-bold text-[#284b63]">Top Clientes por Faturamento</h2>
-            <p class="mt-1 text-xs text-[#6c7e7d]">Maiores contas identificadas na carteira atual.</p>
+            <h2 class="text-lg font-bold text-[#284b50]">Top Clientes por Faturamento</h2>
+            <p class="mt-1 text-xs text-[#557174]">Maiores contas identificadas na carteira atual.</p>
             <div class="mt-4 overflow-x-auto">
               <table class="w-full min-w-[420px] text-left text-xs sm:text-sm">
                 <thead>
-                  <tr class="border-b border-[#edf0ed] text-[#718281]">
+                  <tr class="border-b border-[#edf0ed] text-[#557174]">
                     <th class="pb-2 font-semibold">Cliente</th>
                     <th class="pb-2 font-semibold">Segmento</th>
                     <th class="pb-2 text-center font-semibold">Nível</th>
@@ -496,13 +525,13 @@ function formatarMesCurto(ym) {
                 </thead>
                 <tbody class="divide-y divide-[#f0f4f1]">
                   <tr v-for="c in topClientes" :key="c.codigo">
-                    <td class="py-3 pr-2 font-semibold text-[#284b63]">
+                    <td class="py-3 pr-2 font-semibold text-[#284b50]">
                       {{ c.nome }}
-                      <span class="block text-[11px] font-normal text-[#8a9e9c]">{{ c.codigo }}</span>
+                      <span class="block text-[11px] font-normal text-[#557174]">{{ c.codigo }}</span>
                     </td>
                     <td class="py-3 text-[#557174]">{{ c.segmento }}</td>
                     <td class="py-3 text-center">
-                      <span class="rounded-full bg-[#f7f8f3] px-2.5 py-0.5 text-xs font-bold text-[#284b63]">
+                      <span class="rounded-full bg-[#f7f8f3] px-2.5 py-0.5 text-xs font-bold text-[#284b50]">
                         {{ c.nivel }}
                       </span>
                     </td>
@@ -517,9 +546,9 @@ function formatarMesCurto(ym) {
           <section class="flex flex-col gap-6">
             <div
               v-if="porConsultor.length"
-              class="rounded-2xl border border-[#d9d9d9] bg-white p-5 shadow-[0_4px_20px_rgba(40,75,80,0.05)] sm:p-6"
+              class="rounded-2xl border border-[#dfe7e1] bg-white p-5 shadow-[0_4px_20px_rgba(40,75,80,0.05)] sm:p-6"
             >
-              <h2 class="text-lg font-bold text-[#284b63]">Carteira por Consultor</h2>
+              <h2 class="text-lg font-bold text-[#284b50]">Carteira por Consultor</h2>
               <div class="mt-4 space-y-3">
                 <div
                   v-for="cons in porConsultor"
@@ -527,12 +556,12 @@ function formatarMesCurto(ym) {
                   class="flex items-center justify-between gap-3 rounded-xl bg-[#f7f8f3] px-4 py-3 text-xs sm:text-sm"
                 >
                   <div class="min-w-0">
-                    <p class="truncate font-bold text-[#284b63]">{{ cons.consultor }}</p>
-                    <p class="text-[11px] text-[#6c7e7d]">{{ cons.clientes }} clientes ({{ cons.percentual }}%)</p>
+                    <p class="truncate font-bold text-[#284b50]">{{ cons.consultor }}</p>
+                    <p class="text-[11px] text-[#557174]">{{ cons.clientes }} clientes ({{ cons.percentual }}%)</p>
                   </div>
                   <div class="shrink-0 text-right">
                     <p class="font-bold text-[#3c6e71]">{{ formatarMoedaCurta(cons.faturamentoTotal) }}</p>
-                    <p class="text-[11px] text-[#6c7e7d]">{{ cons.percentualFaturamento }}% da receita</p>
+                    <p class="text-[11px] text-[#557174]">{{ cons.percentualFaturamento }}% da receita</p>
                   </div>
                 </div>
               </div>
@@ -542,7 +571,7 @@ function formatarMesCurto(ym) {
               v-if="qualidade"
               class="rounded-2xl border border-[#dfe7e1] bg-[#f7f8f3] p-5 text-xs text-[#557174]"
             >
-              <h3 class="text-sm font-bold text-[#284b63]">Qualidade &amp; Padronização (ETL Python)</h3>
+              <h3 class="text-sm font-bold text-[#284b50]">Qualidade e Padronização dos Dados</h3>
               <p class="mt-2">
                 Recebidas: <strong>{{ qualidade.linhasRecebidas }}</strong> • Válidas:
                 <strong>{{ qualidade.linhasValidas }}</strong> • Inválidas:

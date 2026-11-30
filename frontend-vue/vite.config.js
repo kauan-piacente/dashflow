@@ -28,6 +28,13 @@ export default defineConfig({
           ) {
             return 'vue-vendor'
           }
+          if (
+            normalized.includes('/node_modules/chart.js/') ||
+            normalized.includes('/node_modules/vue-chartjs/') ||
+            normalized.includes('/node_modules/chartjs-plugin-datalabels/')
+          ) {
+            return 'charts-vendor'
+          }
         },
       },
     },

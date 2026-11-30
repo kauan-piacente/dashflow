@@ -40,7 +40,7 @@ function estiloPorTipo(tipo) {
         <div
           v-for="toast in uiStore.toasts"
           :key="toast.id"
-          role="status"
+          :role="toast.tipo === 'error' ? 'alert' : 'status'"
           class="pointer-events-auto flex items-start gap-3 rounded-2xl border p-3.5 shadow-[0_12px_32px_rgba(40,75,80,0.14)]"
           :class="estiloPorTipo(toast.tipo).card"
         >
