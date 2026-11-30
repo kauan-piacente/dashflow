@@ -49,6 +49,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                 if (usuario != null && usuario.getStatus() == StatusUsuario.APROVADO) {
                     var autoridades = List.of(new SimpleGrantedAuthority("ROLE_" + usuario.getPerfil().name()));
                     var autenticacao = new UsernamePasswordAuthenticationToken(email, null, autoridades);
+                    autenticacao.setDetails(usuario);
                     SecurityContextHolder.getContext().setAuthentication(autenticacao);
                 }
             } catch (JwtException | IllegalArgumentException ex) {

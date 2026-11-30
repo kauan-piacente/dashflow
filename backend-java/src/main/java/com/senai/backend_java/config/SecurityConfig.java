@@ -31,12 +31,7 @@ public class SecurityConfig {
     @Bean
     public CorsConfigurationSource corsConfigurationSource(AppProperties props) {
         CorsConfiguration config = new CorsConfiguration();
-        List<String> origins = new ArrayList<>(List.of(
-                "http://localhost:3000",
-                "http://localhost:5173",
-                "http://127.0.0.1:3000",
-                "http://127.0.0.1:5173"
-        ));
+        List<String> origins = new ArrayList<>();
         if (props.cors() != null && props.cors().origins() != null) {
             for (String o : props.cors().origins()) {
                 if (o != null && !o.isBlank() && !origins.contains(o.trim())) {
@@ -67,9 +62,8 @@ public class SecurityConfig {
             .authorizeHttpRequests(auth -> auth
                 .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
                 .requestMatchers(HttpMethod.POST, "/api/auth/cadastro", "/api/auth/login", "/api/auth/esqueci-senha", "/api/auth/redefinir-senha").permitAll()
-                .requestMatchers(HttpMethod.GET, "/api/publico", "/api/public").permitAll()
+                .requestMatchers(HttpMethod.GET, "/api/public").permitAll()
                 .requestMatchers("/error").permitAll()
-                .requestMatchers(HttpMethod.DELETE, "/api/clientes/**").hasRole("ADMIN")
                 .anyRequest().authenticated())
             .addFilterBefore(jwtFilter, UsernamePasswordAuthenticationFilter.class)
             .build();

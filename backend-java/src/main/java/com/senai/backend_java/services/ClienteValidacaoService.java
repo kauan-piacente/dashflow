@@ -7,6 +7,7 @@ import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
+import java.time.format.ResolverStyle;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -52,7 +53,8 @@ public class ClienteValidacaoService {
     private static final Pattern RE_CODIGO = Pattern.compile("^[A-Za-z0-9_-]{1,60}$");
     private static final Pattern RE_UF = Pattern.compile("^[A-Za-z]{2}$");
     private static final Pattern DATA_ISO = Pattern.compile("^(\\d{4}-\\d{2}-\\d{2})([T ].*)?$");
-    private static final DateTimeFormatter BR = DateTimeFormatter.ofPattern("d/M/uuuu");
+    private static final DateTimeFormatter BR = DateTimeFormatter.ofPattern("d/M/uuuu")
+            .withResolverStyle(ResolverStyle.STRICT);
     private static final BigDecimal LIMITE_FATURAMENTO = new BigDecimal("1000000000000");
     private static final Set<String> NIVEIS = Set.of("A", "B", "C");
     private static final int ANO_MINIMO = 1990;
@@ -69,6 +71,10 @@ public class ClienteValidacaoService {
 
         for (int i = 0; i < linhas.size(); i++) {
             LinhaEnvio linha = linhas.get(i);
+            if (linha == null) {
+                saida.add(new ResultadoLinha(i + 2, Map.of(), List.of("linha: registro nulo ou inválido"), List.of()));
+                continue;
+            }
             int numero = linha.numeroLinha() == null ? i + 2 : linha.numeroLinha();
             List<String> erros = new ArrayList<>();
             List<String> avisos = new ArrayList<>();
@@ -198,9 +204,10 @@ public class ClienteValidacaoService {
      * Converte texto numérico ou monetário (padrão brasileiro ou americano) em BigDecimal.
      */
     static Optional<BigDecimal> lerDecimal(String texto) {
-        String t = texto.replace("R$", "")
+        String t = texto
                 .replace('\u00A0', ' ')
-                .replaceAll("\\s", "");
+                .replaceAll("\\s", "")
+                .replaceAll("(?i)r\\$", "");
         if (t.isEmpty() || !t.matches("^-?[0-9.,]+$")) return Optional.empty();
         boolean ponto = t.contains("."), virgula = t.contains(",");
         if (ponto && virgula) {

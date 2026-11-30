@@ -2,11 +2,15 @@ package com.senai.backend_java.services;
 
 import java.nio.charset.StandardCharsets;
 import java.security.SecureRandom;
+import java.time.Instant;
 import java.time.LocalDateTime;
+import java.util.Deque;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentLinkedDeque;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -40,12 +44,16 @@ public class AuthService {
   private static final Logger log = LoggerFactory.getLogger(AuthService.class);
   private static final SecureRandom RANDOM = new SecureRandom();
   private static final int EXPIRACAO_CODIGO_MINUTOS = 15;
+  private static final int MAX_TENTATIVAS_OTP = 5;
+  private static final int MAX_SOLICITACOES_JANELA = 5;
+  private static final long JANELA_RATE_LIMIT_SEGUNDOS = 15 * 60L;
 
   private final UsuarioRepository repository;
   private final TokenRecuperacaoSenhaRepository tokenRepository;
   private final PasswordEncoder encoder;
   private final JwtService jwt;
   private final boolean exporCodigoRecuperacao;
+  private final Map<String, Deque<Instant>> historicoSolicitacoes = new ConcurrentHashMap<>();
 
   public AuthService(
       UsuarioRepository repository,
@@ -65,6 +73,7 @@ public class AuthService {
    *
    * @throws ApiException 400 se a senha passar de 72 bytes; 409 se o e-mail já existir
    */
+  @Transactional
   public UsuarioResponse cadastrar(CadastroRequest dados) {
     String email = dados.email().trim().toLowerCase(Locale.ROOT);
 
@@ -109,11 +118,11 @@ public class AuthService {
   }
 
   /**
-   * Atualiza nome e e-mail do usuário autenticado e emite um novo token JWT
-   * (necessário caso o e-mail seja alterado, pois ele é o subject do token).
+   * Atualiza nome, e-mail e telefone do usuário autenticado e emite um novo token JWT.
    *
    * @throws ApiException 401 se o usuário da sessão não existir; 409 se o novo e-mail já estiver em uso
    */
+  @Transactional
   public LoginResponse atualizarPerfil(String emailAtual, AtualizarPerfilRequest dados) {
     Usuario user = repository.findByEmailIgnoreCase(emailAtual)
         .orElseThrow(() -> new ApiException(HttpStatus.UNAUTHORIZED, "Sessão inválida. Entre novamente."));
@@ -127,10 +136,8 @@ public class AuthService {
 
     user.setNome(novoNome);
     user.setEmail(novoEmail);
-    if (dados.telefone() != null) {
-      String tel = dados.telefone().trim();
-      user.setTelefone(tel.isEmpty() ? null : tel);
-    }
+    String tel = dados.telefone() == null ? "" : dados.telefone().trim();
+    user.setTelefone(tel.isEmpty() ? null : tel);
     Usuario salvo = repository.save(user);
 
     return new LoginResponse(jwt.gerar(salvo), "Bearer", UsuarioResponse.de(salvo));
@@ -139,6 +146,7 @@ public class AuthService {
   /**
    * Altera a senha do usuário autenticado após validar a senha atual.
    */
+  @Transactional
   public Map<String, String> alterarSenha(String emailAtual, AlterarSenhaRequest dados) {
     Usuario user = repository.findByEmailIgnoreCase(emailAtual)
         .orElseThrow(() -> new ApiException(HttpStatus.UNAUTHORIZED, "Sessão inválida. Entre novamente."));
@@ -162,6 +170,8 @@ public class AuthService {
   @Transactional
   public Map<String, Object> solicitarRecuperacao(String emailInformado) {
     String email = emailInformado.trim().toLowerCase(Locale.ROOT);
+    verificarRateLimit(email);
+
     Map<String, Object> resposta = new LinkedHashMap<>();
     resposta.put("mensagem", "Se o e-mail estiver cadastrado, enviamos um código de verificação válido por 15 minutos.");
 
@@ -185,17 +195,20 @@ public class AuthService {
     novoToken.setCodigoHash(encoder.encode(codigo));
     novoToken.setExpiraEm(LocalDateTime.now().plusMinutes(EXPIRACAO_CODIGO_MINUTOS));
     novoToken.setUsado(false);
+    novoToken.setTentativas(0);
     tokenRepository.save(novoToken);
 
-    log.info("Código de recuperação gerado para {}: {} (expira em {} min)", email, codigo, EXPIRACAO_CODIGO_MINUTOS);
     if (exporCodigoRecuperacao) {
+      log.info("[DEV] Código de recuperação gerado para {}: {} (expira em {} min)", email, codigo, EXPIRACAO_CODIGO_MINUTOS);
       resposta.put("codigoTeste", codigo);
+    } else {
+      log.info("Solicitação de recuperação de senha registrada para {} (expira em {} min)", email, EXPIRACAO_CODIGO_MINUTOS);
     }
     return resposta;
   }
 
   /**
-   * Valida o código temporário e atualiza a senha do usuário.
+   * Valida o código temporário e atualiza a senha do usuário (máximo de 5 tentativas).
    */
   @Transactional
   public Map<String, String> redefinirSenha(RedefinirSenhaRequest dados) {
@@ -211,7 +224,19 @@ public class AuthService {
         .findTopByUsuarioIdAndUsadoFalseOrderByCriadoEmDesc(user.getId())
         .orElseThrow(() -> new ApiException(HttpStatus.BAD_REQUEST, "Código inválido ou expirado."));
 
-    if (token.getExpiraEm().isBefore(LocalDateTime.now()) || !encoder.matches(dados.codigo().trim(), token.getCodigoHash())) {
+    if (token.getExpiraEm().isBefore(LocalDateTime.now())) {
+      token.setUsado(true);
+      tokenRepository.save(token);
+      throw new ApiException(HttpStatus.BAD_REQUEST, "Código inválido ou expirado.");
+    }
+
+    if (!encoder.matches(dados.codigo().trim(), token.getCodigoHash())) {
+      int novasTentativas = token.getTentativas() + 1;
+      token.setTentativas(novasTentativas);
+      if (novasTentativas >= MAX_TENTATIVAS_OTP) {
+        token.setUsado(true);
+      }
+      tokenRepository.save(token);
       throw new ApiException(HttpStatus.BAD_REQUEST, "Código inválido ou expirado.");
     }
 
@@ -222,5 +247,21 @@ public class AuthService {
     tokenRepository.save(token);
 
     return Map.of("mensagem", "Senha redefinida com sucesso! Você já pode entrar com a nova senha.");
+  }
+
+  private void verificarRateLimit(String chave) {
+    Instant agora = Instant.now();
+    Instant limite = agora.minusSeconds(JANELA_RATE_LIMIT_SEGUNDOS);
+    Deque<Instant> fila = historicoSolicitacoes.computeIfAbsent(chave, k -> new ConcurrentLinkedDeque<>());
+    synchronized (fila) {
+      while (!fila.isEmpty() && fila.peekFirst().isBefore(limite)) {
+        fila.pollFirst();
+      }
+      if (fila.size() >= MAX_SOLICITACOES_JANELA) {
+        throw new ApiException(HttpStatus.TOO_MANY_REQUESTS,
+            "Muitas solicitações de recuperação seguidas. Aguarde alguns minutos.");
+      }
+      fila.addLast(agora);
+    }
   }
 }
