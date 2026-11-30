@@ -54,7 +54,10 @@ def garantir_schema(engine: Engine) -> None:
     if not sql_script.strip() or "CREATE TABLE" not in sql_script.upper():
         return
     with engine.begin() as conn:
-        conn.exec_driver_sql(sql_script)
+        for comando in sql_script.split(";"):
+            cmd = comando.strip()
+            if cmd:
+                conn.exec_driver_sql(cmd)
 
 
 def agora_utc() -> datetime:
