@@ -1,10 +1,37 @@
 import axios from 'axios'
 
-const TOKEN_KEY = 'dashflow_token'
+export const TOKEN_KEY = 'dashflow_token'
 const USER_KEY = 'dashflow_usuario'
 
+let handlerNaoAutorizado = null
+
+export function registrarHandlerNaoAutorizado(fn) {
+  handlerNaoAutorizado = typeof fn === 'function' ? fn : null
+}
+
+export function tokenExpirado(token) {
+  if (!token || typeof token !== 'string') return true
+  const partes = token.split('.')
+  if (partes.length !== 3) return true
+  try {
+    const base64 = partes[1].replace(/-/g, '+').replace(/_/g, '/')
+    const pad = base64.length % 4 === 0 ? base64 : base64 + '='.repeat(4 - (base64.length % 4))
+    const payload = JSON.parse(atob(pad))
+    if (typeof payload?.exp !== 'number') return false
+    return payload.exp * 1000 <= Date.now()
+  } catch {
+    return true
+  }
+}
+
 export function obterTokenSalvo() {
-  return localStorage.getItem(TOKEN_KEY) || sessionStorage.getItem(TOKEN_KEY) || ''
+  const token = localStorage.getItem(TOKEN_KEY) || sessionStorage.getItem(TOKEN_KEY) || ''
+  if (!token) return ''
+  if (tokenExpirado(token)) {
+    limparSessao()
+    return ''
+  }
+  return token
 }
 
 export function obterUsuarioSalvo() {
@@ -126,7 +153,7 @@ export function extrairMensagemErro(erro, padrao = 'Ocorreu um erro ao comunicar
 
 const api = axios.create({
   baseURL: resolverBaseUrlApi(),
-  timeout: 300000,
+  timeout: 30000,
   headers: {
     'Content-Type': 'application/json',
   },
@@ -141,15 +168,30 @@ api.interceptors.request.use((config) => {
 })
 
 api.interceptors.response.use(
-  (response) => response,
+  (response) => {
+    if (typeof response.data === 'string' && ehHtml(response.data)) {
+      return Promise.reject({
+        config: response.config,
+        response: {
+          status: 502,
+          data: { mensagem: 'A API retornou HTML em vez de JSON. Verifique a variável VITE_API_URL.' },
+        },
+      })
+    }
+    return response
+  },
   (error) => {
     const status = error.response?.status
     const url = error.config?.url || ''
 
     if (status === 401 && !ehRotaAuthPublica(url)) {
-      limparSessao()
-      if (window.location.pathname !== '/login') {
-        window.location.assign('/login')
+      if (handlerNaoAutorizado) {
+        handlerNaoAutorizado()
+      } else {
+        limparSessao()
+        if (window.location.pathname !== '/login') {
+          window.location.assign('/login')
+        }
       }
     }
     return Promise.reject(error)

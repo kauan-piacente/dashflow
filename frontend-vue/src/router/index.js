@@ -13,22 +13,22 @@ const Profile = () => import('../views/Profile.vue')
 const NotFound = () => import('../views/NotFound.vue')
 
 const routes = [
-  { path: '/', component: Home },
-  { path: '/login', component: Login, meta: { guestOnly: true } },
-  { path: '/register', component: Register, meta: { guestOnly: true } },
+  { path: '/', component: Home, meta: { title: 'Início' } },
+  { path: '/login', component: Login, meta: { guestOnly: true, title: 'Entrar' } },
+  { path: '/register', component: Register, meta: { guestOnly: true, title: 'Criar conta' } },
   {
     path: '/',
     component: AppLayout,
     meta: { requiresAuth: true },
     children: [
-      { path: 'dashboard', component: Dashboard },
-      { path: 'upload', component: Upload },
-      { path: 'insights', component: Insights },
-      { path: 'historic', component: Historic },
-      { path: 'profile', component: Profile },
+      { path: 'dashboard', component: Dashboard, meta: { title: 'Dashboard' } },
+      { path: 'upload', component: Upload, meta: { title: 'Importar Planilha' } },
+      { path: 'insights', component: Insights, meta: { title: 'Insights' } },
+      { path: 'historic', component: Historic, meta: { title: 'Histórico' } },
+      { path: 'profile', component: Profile, meta: { title: 'Perfil' } },
     ],
   },
-  { path: '/:pathMatch(.*)*', name: 'NotFound', component: NotFound },
+  { path: '/:pathMatch(.*)*', name: 'NotFound', component: NotFound, meta: { title: 'Página não encontrada' } },
 ]
 
 const router = createRouter({
@@ -54,6 +54,11 @@ router.beforeEach((to) => {
     return { path: '/dashboard' }
   }
   return true
+})
+
+router.afterEach((to) => {
+  const titulo = to.meta?.title
+  document.title = titulo ? `${titulo} — Dashflow` : 'Dashflow'
 })
 
 export default router

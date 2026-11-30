@@ -1,11 +1,14 @@
 import { defineStore } from 'pinia'
 import api, {
+  TOKEN_KEY,
   extrairMensagemErro,
   limparSessao,
   obterTokenSalvo,
   obterUsuarioSalvo,
   salvarSessao,
 } from '../services/api'
+import { useAnalyticsStore } from './analyticsStore'
+import { useUploadStore } from './uploadStore'
 
 export const useAuthStore = defineStore('auth', {
   state: () => ({
@@ -16,7 +19,7 @@ export const useAuthStore = defineStore('auth', {
   }),
 
   getters: {
-    autenticado: (state) => Boolean(state.token),
+    autenticado: (state) => Boolean(state.token && obterTokenSalvo()),
     nomeUsuario: (state) => state.usuario?.nome || 'Usuário',
     ehAdmin: (state) => state.usuario?.perfil === 'ADMIN',
   },
@@ -65,17 +68,20 @@ export const useAuthStore = defineStore('auth', {
 
     async carregarPerfil() {
       if (!this.token) return null
+      this.erro = ''
       try {
         const { data } = await api.get('/auth/me')
         this.usuario = data
-        const lembrar = Boolean(localStorage.getItem('dashflow_token'))
+        const lembrar = Boolean(localStorage.getItem(TOKEN_KEY))
         salvarSessao(this.token, data, lembrar)
         return data
       } catch (erro) {
         if (erro.response?.status === 401) {
           this.logout()
+          return null
         }
-        return null
+        this.erro = extrairMensagemErro(erro, 'Não foi possível carregar os dados do perfil.')
+        throw new Error(this.erro)
       }
     },
 
@@ -86,11 +92,11 @@ export const useAuthStore = defineStore('auth', {
         const { data } = await api.put('/auth/me', {
           nome,
           email,
-          telefone: telefone || null,
+          telefone: telefone ? telefone.trim() : null,
         })
         this.token = data.token
         this.usuario = data.usuario
-        const lembrar = Boolean(localStorage.getItem('dashflow_token'))
+        const lembrar = Boolean(localStorage.getItem(TOKEN_KEY))
         salvarSessao(data.token, data.usuario, lembrar)
         return data
       } catch (erro) {
@@ -152,6 +158,8 @@ export const useAuthStore = defineStore('auth', {
       this.usuario = null
       this.erro = ''
       limparSessao()
+      useAnalyticsStore().limpar()
+      useUploadStore().limparArquivo()
     },
   },
 })
