@@ -29,7 +29,8 @@ import tools.jackson.databind.ObjectMapper;
 @Component
 public class PythonEtlService {
     private static final Logger log = LoggerFactory.getLogger(PythonEtlService.class);
-    private static final int MAX_TENTATIVAS = 3;
+    private static final int MAX_TENTATIVAS = 5;
+    private static final int[] BACKOFF_SEGUNDOS = {3, 6, 10, 15};
 
     private final String etlUrl;
     private final String saudeUrl;
@@ -105,11 +106,16 @@ public class PythonEtlService {
                 if (status == 200) {
                     return resp.body();
                 }
-                log.warn("ETL Python respondeu HTTP {} (tentativa {}/{}): {}", status, tentativa, MAX_TENTATIVAS, resp.body());
+                String corpoLog = resp.body() == null ? "" : resp.body().replaceAll("\\s+", " ").trim();
+                if (corpoLog.length() > 240) corpoLog = corpoLog.substring(0, 240) + "...";
+                log.warn("ETL Python respondeu HTTP {} (tentativa {}/{}): {}", status, tentativa, MAX_TENTATIVAS, corpoLog);
                 ultimoStatus = status;
-                if ((status == 502 || status == 503 || status == 504) && tentativa < MAX_TENTATIVAS) {
-                    aguardarBackoff(tentativa);
-                    continue;
+                if (status == 502 || status == 503 || status == 504) {
+                    if (tentativa < MAX_TENTATIVAS) {
+                        aguardarBackoff(tentativa);
+                        continue;
+                    }
+                    break;
                 }
                 if (status == 422) {
                     throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY,
@@ -139,8 +145,9 @@ public class PythonEtlService {
     }
 
     private void aguardarBackoff(int tentativa) {
+        int segundos = BACKOFF_SEGUNDOS[Math.min(tentativa - 1, BACKOFF_SEGUNDOS.length - 1)];
         try {
-            Thread.sleep(tentativa * 2000L);
+            Thread.sleep(segundos * 1000L);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "A chamada ao serviço de análise foi interrompida.");
