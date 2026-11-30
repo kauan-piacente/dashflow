@@ -105,7 +105,6 @@ function badgeStatus(status) {
   <section class="mx-auto w-full max-w-6xl px-4 pb-10 pt-5 sm:px-8 sm:pt-6">
     <div class="mb-6 flex flex-col justify-between gap-4 sm:mb-8 sm:flex-row sm:items-end">
       <div>
-        <p class="text-xs font-bold tracking-[0.16em] text-[#3c6e71]">AUDITORIA E LOTES ETL</p>
         <h1 class="mt-1 text-2xl font-extrabold text-[#284b50] sm:text-3xl">Histórico de Planilhas</h1>
         <p class="mt-1 text-sm text-[#557174]">
           Acompanhe os envios processados pelo backend Java e analisados pelo Python.
