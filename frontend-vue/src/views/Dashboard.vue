@@ -5,6 +5,21 @@ import DashboardSkeleton from '../components/skeletons/DashboardSkeleton.vue'
 import { useAuthStore } from '../stores/authStore'
 import { useAnalyticsStore } from '../stores/analyticsStore'
 import { useUiStore } from '../stores/uiStore'
+import {
+  Chart as ChartJS,
+  CategoryScale,
+  LinearScale,
+  PointElement,
+  LineElement,
+  BarElement,
+  ArcElement,
+  Filler,
+  Tooltip,
+  Legend,
+} from 'chart.js'
+import { Line, Bar, Pie } from 'vue-chartjs'
+
+ChartJS.register(CategoryScale, LinearScale, PointElement, LineElement, BarElement, ArcElement, Filler, Tooltip, Legend)
 
 const router = useRouter()
 const authStore = useAuthStore()
@@ -46,103 +61,141 @@ const clientesNivelA = computed(() => {
   return item ? item.clientes : 0
 })
 
-const maxContratosServico = computed(() => {
-  if (!porServico.value.length) return 1
-  return Math.max(...porServico.value.map((s) => s.contratos || 0), 1)
-})
-
 const bannerInsight = computed(() => {
   if (insights.value.length) return insights.value[0]
   return 'Envie uma planilha para gerar insights estratégicos automaticamente.'
 })
 
-// Constrói o gráfico de área SVG dinâmico a partir de porMes
-const graficoMeses = computed(() => {
+const periodoMeses = computed(() => {
   const serie = porMes.value
-  if (!serie.length) {
-    return { areaPath: '', linePath: '', pontos: [], periodo: 'Sem período' }
-  }
-  const w = 300
-  const h = 150
-  const padTop = 22
-  const padBottom = 20
-  const valores = serie.map((m) => m.faturamento || 0)
-  const maxVal = Math.max(...valores, 1)
-  const minVal = Math.min(...valores, 0)
-  const range = Math.max(maxVal - minVal, 1)
-
-  const pontos = serie.map((m, i) => {
-    const x = serie.length === 1 ? w / 2 : (i / (serie.length - 1)) * w
-    const norm = (m.faturamento - minVal) / range
-    const y = h - padBottom - norm * (h - padTop - padBottom)
-    return { x: Number(x.toFixed(1)), y: Number(y.toFixed(1)), ...m }
-  })
-
-  if (pontos.length === 1) {
-    const p = pontos[0]
-    return {
-      linePath: `M 0 ${p.y} L ${w} ${p.y}`,
-      areaPath: `M 0 ${p.y} L ${w} ${p.y} L ${w} ${h} L 0 ${h} Z`,
-      pontos,
-      periodo: formatarMes(serie[0].mes),
-    }
-  }
-
-  let line = `M ${pontos[0].x} ${pontos[0].y}`
-  for (let i = 1; i < pontos.length; i++) {
-    const prev = pontos[i - 1]
-    const curr = pontos[i]
-    const cx = Number(((prev.x + curr.x) / 2).toFixed(1))
-    line += ` Q ${cx} ${prev.y}, ${curr.x} ${curr.y}`
-  }
-
-  const area = `${line} L ${w} ${h} L 0 ${h} Z`
-  const periodo = `${formatarMes(serie[0].mes)} — ${formatarMes(serie[serie.length - 1].mes)}`
-  return { areaPath: area, linePath: line, pontos, periodo }
+  if (!serie.length) return 'Sem período'
+  if (serie.length === 1) return formatarMes(serie[0].mes)
+  return `${formatarMes(serie[0].mes)} — ${formatarMes(serie[serie.length - 1].mes)}`
 })
 
-// Constrói fatias do gráfico de pizza SVG a partir de porNivel
+// Gráfico de linha (área) — evolução mensal do faturamento
+const lineData = computed(() => ({
+  labels: porMes.value.map((m) => formatarMes(m.mes)),
+  datasets: [
+    {
+      label: 'Faturamento',
+      data: porMes.value.map((m) => m.faturamento || 0),
+      borderColor: '#284b50',
+      borderWidth: 2.5,
+      tension: 0.4,
+      fill: true,
+      pointRadius: 0,
+      pointHoverRadius: 5,
+      pointBackgroundColor: '#284b50',
+      backgroundColor: (ctx) => {
+        const { chart } = ctx
+        const { ctx: c, chartArea } = chart
+        if (!chartArea) return 'rgba(40,75,80,0.4)'
+        const g = c.createLinearGradient(0, chartArea.top, 0, chartArea.bottom)
+        g.addColorStop(0, 'rgba(40,75,80,0.75)')
+        g.addColorStop(1, 'rgba(107,139,138,0.08)')
+        return g
+      },
+    },
+  ],
+}))
+
+const lineOptions = {
+  responsive: true,
+  maintainAspectRatio: false,
+  interaction: { mode: 'index', intersect: false },
+  layout: { padding: { bottom: 28 } },
+  plugins: {
+    legend: { display: false },
+    tooltip: { callbacks: { label: (ctx) => ` ${formatarMoedaCurta(ctx.parsed.y)}` } },
+  },
+  scales: {
+    x: { display: false },
+    y: { display: false, beginAtZero: false },
+  },
+}
+
+// Gráfico de barras horizontais — serviços mais contratados
+const servicosData = computed(() => {
+  const top = porServico.value.slice(0, 5)
+  return {
+    labels: top.map((s) => s.servico),
+    datasets: [
+      {
+        label: 'Contratos',
+        data: top.map((s) => s.contratos || 0),
+        backgroundColor: '#284b50',
+        borderRadius: 999,
+        borderSkipped: false,
+        barThickness: 14,
+      },
+    ],
+  }
+})
+
+const servicosOptions = computed(() => ({
+  indexAxis: 'y',
+  responsive: true,
+  maintainAspectRatio: false,
+  plugins: {
+    legend: { display: false },
+    tooltip: {
+      callbacks: {
+        label: (ctx) => {
+          const srv = porServico.value[ctx.dataIndex]
+          return ` ${srv?.contratos ?? 0} contratos (${srv?.percentual ?? 0}%)`
+        },
+      },
+    },
+  },
+  scales: {
+    x: { beginAtZero: true, grid: { display: false }, ticks: { color: '#6c7e7d', precision: 0 } },
+    y: { grid: { display: false }, ticks: { color: '#284b50', font: { weight: '600', size: 11 } } },
+  },
+}))
+
+// Gráfico de pizza — níveis de clientes
 const coresNivel = { A: '#8cb3ad', B: '#527d80', C: '#284b50' }
 
-const fatiasNivel = computed(() => {
-  const mapa = { A: 0, B: 0, C: 0 }
-  for (const item of porNivel.value) {
-    if (item.nivel in mapa) mapa[item.nivel] = item.percentual || 0
-  }
-  const total = mapa.A + mapa.B + mapa.C
-  const itens = ['A', 'B', 'C'].map((nivel) => ({
-    nivel,
-    percentual: mapa[nivel],
-    clientes: porNivel.value.find((n) => n.nivel === nivel)?.clientes || 0,
-    cor: coresNivel[nivel],
-  }))
-
-  let anguloAtual = -90
-  return itens.map((item) => {
-    const fracao = total > 0 ? item.percentual / total : 0
-    if (fracao <= 0) {
-      return { ...item, path: '', fullCircle: false }
-    }
-    if (fracao >= 0.999) {
-      return { ...item, path: '', fullCircle: true }
-    }
-    const anguloDelta = fracao * 360
-    const radInicio = (anguloAtual * Math.PI) / 180
-    const radFim = ((anguloAtual + anguloDelta) * Math.PI) / 180
-    const r = 48
-    const x1 = (50 + r * Math.cos(radInicio)).toFixed(2)
-    const y1 = (50 + r * Math.sin(radInicio)).toFixed(2)
-    const x2 = (50 + r * Math.cos(radFim)).toFixed(2)
-    const y2 = (50 + r * Math.sin(radFim)).toFixed(2)
-    const largeArc = anguloDelta > 180 ? 1 : 0
-    anguloAtual += anguloDelta
+const fatiasNivel = computed(() =>
+  ['A', 'B', 'C'].map((nivel) => {
+    const item = porNivel.value.find((n) => n.nivel === nivel)
     return {
-      ...item,
-      path: `M 50 50 L ${x1} ${y1} A ${r} ${r} 0 ${largeArc} 1 ${x2} ${y2} Z`,
-      fullCircle: false,
+      nivel,
+      percentual: item?.percentual || 0,
+      clientes: item?.clientes || 0,
+      cor: coresNivel[nivel],
     }
   })
-})
+)
+
+const pieData = computed(() => ({
+  labels: fatiasNivel.value.map((f) => `Clientes ${f.nivel}`),
+  datasets: [
+    {
+      data: fatiasNivel.value.map((f) => f.percentual),
+      backgroundColor: fatiasNivel.value.map((f) => f.cor),
+      borderColor: '#ffffff',
+      borderWidth: 1.5,
+    },
+  ],
+}))
+
+const pieOptions = {
+  responsive: true,
+  maintainAspectRatio: false,
+  plugins: {
+    legend: { display: false },
+    tooltip: {
+      callbacks: {
+        label: (ctx) => {
+          const f = fatiasNivel.value[ctx.dataIndex]
+          return ` ${f.percentual}% (${f.clientes} clientes)`
+        },
+      },
+    },
+  },
+}
 
 async function trocarLote(event) {
   const id = Number(event.target.value)
@@ -198,7 +251,7 @@ function formatarMes(ym) {
       <div class="mb-6 flex flex-col justify-between gap-4 sm:mb-8 sm:flex-row sm:items-center">
         <div>
           <h1 class="text-2xl font-normal text-[#284b50] sm:text-3xl">
-            <span class="font-bold underline decoration-[#284b50] underline-offset-8">Bem-vindo,</span>
+            <span class="font-bold underline decoration-[#284b50] underline-offset-8">Bem-vindo, </span>
             <span class="font-light text-[#4a686c]"> {{ authStore.nomeUsuario }}</span>
           </h1>
           <p v-if="analyticsStore.loteAtual" class="mt-2 text-xs text-[#6c7e7d]">
@@ -370,28 +423,18 @@ function formatarMes(ym) {
 
             <!-- Gráfico de Onda dinâmico em SVG -->
             <div class="relative mt-4 h-40 w-full sm:h-44">
-              <svg
-                v-if="graficoMeses.linePath"
-                class="h-full w-full overflow-visible"
-                viewBox="0 0 300 150"
-                preserveAspectRatio="none"
-                role="img"
+              <Line
+                v-if="porMes.length"
+                :data="lineData"
+                :options="lineOptions"
                 aria-label="Evolução mensal do faturamento"
-              >
-                <defs>
-                  <linearGradient id="waveGradient" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stop-color="#284b50" stop-opacity="0.75" />
-                    <stop offset="100%" stop-color="#6b8b8a" stop-opacity="0.08" />
-                  </linearGradient>
-                </defs>
-                <path :d="graficoMeses.areaPath" fill="url(#waveGradient)" />
-                <path :d="graficoMeses.linePath" fill="none" stroke="#284b50" stroke-width="2.5" />
-              </svg>
+                role="img"
+              />
 
               <div
-                class="absolute bottom-2 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full bg-[#284b50] px-3 py-1 text-[10px] font-semibold text-white shadow"
+                class="pointer-events-none absolute bottom-2 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full bg-[#284b50] px-3 py-1 text-[10px] font-semibold text-white shadow"
               >
-                {{ graficoMeses.periodo }}
+                {{ periodoMeses }}
               </div>
             </div>
           </div>
@@ -400,18 +443,9 @@ function formatarMes(ym) {
           <div class="flex flex-col justify-between rounded-2xl border border-[#dfe7e1] bg-white p-5 shadow-sm lg:col-span-4">
             <h3 class="mb-4 text-center text-base font-bold text-[#284b50]">Serviços mais contratados</h3>
 
-            <div class="space-y-4">
-              <div v-for="srv in porServico.slice(0, 5)" :key="srv.servico">
-                <div class="mb-1 flex justify-between text-xs font-semibold text-[#284b50]">
-                  <span class="truncate pr-2">{{ srv.servico }}</span>
-                  <span class="shrink-0">{{ srv.contratos }} ({{ srv.percentual }}%)</span>
-                </div>
-                <div class="h-3 w-full overflow-hidden rounded-full bg-[#e8efea]">
-                  <div
-                    class="h-full rounded-full bg-[#284b50] transition-all duration-500"
-                    :style="{ width: Math.max(6, Math.round((srv.contratos / maxContratosServico) * 100)) + '%' }"
-                  ></div>
-                </div>
+            <div>
+              <div v-if="porServico.length" class="relative h-56 w-full">
+                <Bar :data="servicosData" :options="servicosOptions" aria-label="Serviços mais contratados" role="img" />
               </div>
               <p v-if="!porServico.length" class="py-8 text-center text-xs text-[#718281]">
                 Nenhum serviço encontrado neste lote.
@@ -458,26 +492,7 @@ function formatarMes(ym) {
 
               <!-- SVG Pie Chart dinâmico -->
               <div class="relative h-36 w-36 shrink-0 sm:h-40 sm:w-40">
-                <svg class="h-full w-full" viewBox="0 0 100 100" role="img" aria-label="Distribuição de clientes por nível A, B e C">
-                  <template v-for="fatia in fatiasNivel" :key="fatia.nivel">
-                    <circle
-                      v-if="fatia.fullCircle"
-                      cx="50"
-                      cy="50"
-                      r="48"
-                      :fill="fatia.cor"
-                      stroke="white"
-                      stroke-width="1.5"
-                    />
-                    <path
-                      v-else-if="fatia.path"
-                      :d="fatia.path"
-                      :fill="fatia.cor"
-                      stroke="white"
-                      stroke-width="1.5"
-                    />
-                  </template>
-                </svg>
+                <Pie :data="pieData" :options="pieOptions" role="img" aria-label="Distribuição de clientes por nível A, B e C" />
               </div>
             </div>
           </div>
