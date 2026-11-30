@@ -32,6 +32,25 @@ def _pct(parte, todo) -> float:
     return round(100 * parte / todo, 1) if todo else 0.0
 
 
+def _pcts_fechados(valores: list[float], total: float) -> list[float]:
+    """Distribui percentuais com 1 casa decimal garantindo soma exata de 100,0% (método do maior resto)."""
+    if not valores or not total:
+        return [0.0 for _ in valores]
+    brutos = [(1000.0 * float(v)) / float(total) for v in valores]
+    inteiros = [int(math.floor(b)) for b in brutos]
+    faltam = 1000 - sum(inteiros)
+    if faltam > 0:
+        ordem = sorted(range(len(brutos)), key=lambda i: brutos[i] - inteiros[i], reverse=True)
+        for idx in ordem[:faltam]:
+            inteiros[idx] += 1
+    elif faltam < 0:
+        ordem = sorted(range(len(brutos)), key=lambda i: brutos[i] - inteiros[i])
+        for idx in ordem[:-faltam]:
+            if inteiros[idx] > 0:
+                inteiros[idx] -= 1
+    return [round(x / 10.0, 1) for x in inteiros]
+
+
 def moda(serie: pd.Series):
     """Retorna o valor mais frequente da série (ou None caso esteja vazia)."""
     m = serie.dropna().mode()
@@ -60,14 +79,23 @@ def _agrupar(df: pd.DataFrame, coluna: str, nome: str) -> list[dict]:
     sub = df.dropna(subset=[coluna])
     if sub.empty:
         return saida
-    total_clientes, total_fat = len(df), df["faturamento_anual"].sum()
-    for chave, g in sub.groupby(coluna, sort=False):
+
+    grupos = list(sub.groupby(coluna, sort=False))
+    total_clientes = len(sub) if coluna == "cidade" else len(df)
+    total_fat = float(sub["faturamento_anual"].sum() if coluna == "cidade" else df["faturamento_anual"].sum())
+
+    qtds_clientes = [len(g) for _, g in grupos]
+    somas_fat = [float(g["faturamento_anual"].sum()) for _, g in grupos]
+    pcts_clientes = _pcts_fechados(qtds_clientes, total_clientes)
+    pcts_fat = _pcts_fechados(somas_fat, total_fat)
+
+    for (chave, g), pct_cli, pct_fat in zip(grupos, pcts_clientes, pcts_fat):
         r = _resumo_serie(g["faturamento_anual"])
         item = {
             nome: str(chave),
             "clientes": r["clientes"],
-            "percentual": _pct(len(g), total_clientes),
-            "percentualFaturamento": _pct(g["faturamento_anual"].sum(), total_fat),
+            "percentual": pct_cli,
+            "percentualFaturamento": pct_fat,
             "faturamentoTotal": r["total"],
             "total": r["total"],
             "media": r["media"],
@@ -123,13 +151,17 @@ def _correlacao(df: pd.DataFrame) -> dict:
         return base
     r, p = sp.pearsonr(x, y)
     rho, p_rho = sp.spearmanr(x, y)
-    forca = "forte" if abs(r) >= 0.7 else "moderada" if abs(r) >= 0.4 else "fraca"
+    if p >= 0.05 or abs(r) < 0.1:
+        interpretacao = "Sem correlação estatisticamente significativa entre a quantidade de serviços e o faturamento."
+    else:
+        forca = "forte" if abs(r) >= 0.7 else "moderada" if abs(r) >= 0.4 else "fraca"
+        interpretacao = f"Correlação {forca} {'positiva' if r > 0 else 'negativa'} entre a quantidade de serviços e o faturamento."
     base.update({
         "pearson": num(r, 3),
         "p": num(p, 6),
         "spearman": num(rho, 3),
         "spearmanP": num(p_rho, 6),
-        "interpretacao": f"Correlação {forca} {'positiva' if r > 0 else 'negativa'} entre a quantidade de serviços e o faturamento.",
+        "interpretacao": interpretacao,
     })
     return base
 

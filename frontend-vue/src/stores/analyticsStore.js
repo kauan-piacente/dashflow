@@ -1,6 +1,8 @@
 import { defineStore } from 'pinia'
 import api, { extrairMensagemErro } from '../services/api'
 
+let seqLoteAtual = 0
+
 export const useAnalyticsStore = defineStore('analytics', {
   state: () => ({
     lotes: [],
@@ -8,13 +10,8 @@ export const useAnalyticsStore = defineStore('analytics', {
     loteAtual: null,
     carregando: false,
     carregandoLotes: false,
-    verificandoSaude: false,
     erro: '',
-    statusServicos: {
-      backend: false,
-      pythonEtl: false,
-      verificado: false,
-    },
+    erroLotes: '',
   }),
 
   getters: {
@@ -24,42 +21,19 @@ export const useAnalyticsStore = defineStore('analytics', {
   },
 
   actions: {
-    async verificarSaude(forcar = false) {
-      if (this.statusServicos.verificado && !forcar) {
-        return this.statusServicos
-      }
-      this.verificandoSaude = true
-      try {
-        const { data } = await api.get('/uploads/saude')
-        this.statusServicos = {
-          backend: Boolean(data?.backend),
-          pythonEtl: Boolean(data?.pythonEtl),
-          verificado: true,
-        }
-      } catch {
-        this.statusServicos = {
-          backend: false,
-          pythonEtl: false,
-          verificado: true,
-        }
-      } finally {
-        this.verificandoSaude = false
-      }
-      return this.statusServicos
-    },
-
     async carregarLotes(forcar = false) {
       if (this.lotesCarregados && !forcar) {
         return this.lotes
       }
       this.carregandoLotes = true
+      this.erroLotes = ''
       try {
         const { data } = await api.get('/uploads/lotes')
         this.lotes = Array.isArray(data) ? data : []
         this.lotesCarregados = true
         return this.lotes
       } catch (erro) {
-        this.erro = extrairMensagemErro(erro, 'Não foi possível carregar o histórico de planilhas.')
+        this.erroLotes = extrairMensagemErro(erro, 'Não foi possível carregar o histórico de planilhas.')
         return []
       } finally {
         this.carregandoLotes = false
@@ -70,13 +44,16 @@ export const useAnalyticsStore = defineStore('analytics', {
       if (this.loteAtual && !forcar) {
         return this.loteAtual
       }
+      const seq = ++seqLoteAtual
       this.carregando = true
       this.erro = ''
       try {
         const { data } = await api.get('/uploads/ultimo')
+        if (seq !== seqLoteAtual) return this.loteAtual
         this.loteAtual = data
         return data
       } catch (erro) {
+        if (seq !== seqLoteAtual) return this.loteAtual
         if (erro.response?.status === 404) {
           this.loteAtual = null
           this.erro = ''
@@ -85,7 +62,9 @@ export const useAnalyticsStore = defineStore('analytics', {
         this.erro = extrairMensagemErro(erro, 'Não foi possível carregar os dados do dashboard.')
         return null
       } finally {
-        this.carregando = false
+        if (seq === seqLoteAtual) {
+          this.carregando = false
+        }
       }
     },
 
@@ -94,22 +73,28 @@ export const useAnalyticsStore = defineStore('analytics', {
       if (this.loteAtual?.loteId === id && this.loteAtual?.estatisticas) {
         return this.loteAtual
       }
+      const seq = ++seqLoteAtual
       this.carregando = true
       this.erro = ''
       try {
         const { data } = await api.get(`/uploads/${id}`)
+        if (seq !== seqLoteAtual) return this.loteAtual
         this.loteAtual = data
         return data
       } catch (erro) {
+        if (seq !== seqLoteAtual) return this.loteAtual
         this.erro = extrairMensagemErro(erro, 'Não foi possível carregar as estatísticas desta planilha.')
         throw new Error(this.erro)
       } finally {
-        this.carregando = false
+        if (seq === seqLoteAtual) {
+          this.carregando = false
+        }
       }
     },
 
     definirLoteAtual(respostaUpload) {
       if (!respostaUpload) return
+      seqLoteAtual++
       this.loteAtual = {
         loteId: respostaUpload.loteId ?? null,
         arquivoNome: respostaUpload.arquivoNome,
@@ -140,12 +125,14 @@ export const useAnalyticsStore = defineStore('analytics', {
     },
 
     limpar() {
+      seqLoteAtual++
       this.lotes = []
       this.lotesCarregados = false
       this.loteAtual = null
+      this.carregando = false
+      this.carregandoLotes = false
       this.erro = ''
-      this.verificandoSaude = false
-      this.statusServicos = { backend: false, pythonEtl: false, verificado: false }
+      this.erroLotes = ''
     },
   },
 })

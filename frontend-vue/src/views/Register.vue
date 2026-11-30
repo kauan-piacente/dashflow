@@ -4,6 +4,7 @@ import { useRouter } from 'vue-router'
 import PasswordInput from '../components/PasswordInput.vue'
 import { useAuthStore } from '../stores/authStore'
 import { useUiStore } from '../stores/uiStore'
+import { validarSenha } from '../utils/validators'
 
 const router = useRouter()
 const authStore = useAuthStore()
@@ -29,7 +30,7 @@ async function registrar() {
   erro.value = ''
   sucesso.value = ''
 
-  if (!/^(?=.*[A-Za-z])(?=.*\d).{8,72}$/.test(form.senha)) {
+  if (!validarSenha(form.senha)) {
     erro.value = 'A senha deve ter de 8 a 72 caracteres, incluindo letras e números.'
     return
   }
@@ -62,7 +63,7 @@ async function registrar() {
   <main class="flex min-h-dvh flex-col items-center bg-[#f7f8f3] text-[#233f47]">
     <nav class="flex w-full max-w-5xl items-center justify-between px-5 pt-5 sm:px-10 sm:pt-7" aria-label="Navegação auxiliar">
       <RouterLink
-        class="inline-flex min-h-10 items-center gap-2 text-xs font-medium text-[#557174] no-underline transition-colors hover:text-[#233f47]"
+        class="inline-flex min-h-10 items-center gap-2 text-xs font-medium text-[#557174] no-underline transition-colors hover:text-[#233f47] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#284b50]"
         to="/"
       >
         <span class="text-base" aria-hidden="true">←</span>
@@ -75,7 +76,7 @@ async function registrar() {
         <h1 class="font-baloo text-4xl font-extrabold leading-none tracking-tight text-[#284b50] sm:text-5xl">
           Dashflow
         </h1>
-        <p class="mt-2 text-sm text-[#6c7e7d]">Comece a transformar seus dados em decisões.</p>
+        <p class="mt-2 text-sm text-[#557174]">Comece a transformar seus dados em decisões.</p>
       </div>
 
       <form
@@ -83,9 +84,9 @@ async function registrar() {
         @submit.prevent="registrar"
       >
         <div class="mb-6">
-          <p class="mb-2 text-[0.58rem] font-bold tracking-[0.14em] text-[#6b8b8a]">NOVO ACESSO</p>
+          <p class="mb-2 text-xs font-bold tracking-[0.14em] text-[#3c6e71]">NOVO ACESSO</p>
           <h2 class="text-2xl font-semibold text-[#233f47]">Crie sua conta</h2>
-          <p class="mt-1.5 text-sm text-[#718281]">Preencha seus dados para começar no Dashflow.</p>
+          <p class="mt-1.5 text-sm text-[#557174]">Preencha seus dados para começar no Dashflow.</p>
         </div>
 
         <div class="grid grid-cols-1 gap-x-5 gap-y-4 sm:grid-cols-2">
@@ -94,7 +95,7 @@ async function registrar() {
             <input
               id="name"
               v-model="form.nome"
-              class="h-11 w-full rounded-lg border border-[#d4dfda] bg-[#fbfcf9] px-3 text-sm text-[#203941] outline-none placeholder:text-sm placeholder:text-[#9aa8a5] focus:border-[#638b89] focus:ring-2 focus:ring-[#638b89]/20"
+              class="h-11 w-full rounded-lg border border-[#d4dfda] bg-[#fbfcf9] px-3 text-sm text-[#203941] outline-none placeholder:text-sm placeholder:text-[#6c7e7d] focus:border-[#284b50] focus:ring-2 focus:ring-[#284b50]/20"
               name="name"
               type="text"
               autocomplete="name"
@@ -108,7 +109,7 @@ async function registrar() {
             <input
               id="phone"
               v-model="form.telefone"
-              class="h-11 w-full rounded-lg border border-[#d4dfda] bg-[#fbfcf9] px-3 text-sm text-[#203941] outline-none placeholder:text-sm placeholder:text-[#9aa8a5] focus:border-[#638b89] focus:ring-2 focus:ring-[#638b89]/20"
+              class="h-11 w-full rounded-lg border border-[#d4dfda] bg-[#fbfcf9] px-3 text-sm text-[#203941] outline-none placeholder:text-sm placeholder:text-[#6c7e7d] focus:border-[#284b50] focus:ring-2 focus:ring-[#284b50]/20"
               name="phone"
               type="tel"
               autocomplete="tel"
@@ -117,11 +118,11 @@ async function registrar() {
           </div>
 
           <div>
-            <label class="mb-1.5 block text-xs font-bold text-[#3d5558]" for="email">EMAIL</label>
+            <label class="mb-1.5 block text-xs font-bold text-[#3d5558]" for="email">E-MAIL</label>
             <input
               id="email"
               v-model="form.email"
-              class="h-11 w-full rounded-lg border border-[#d4dfda] bg-[#fbfcf9] px-3 text-sm text-[#203941] outline-none placeholder:text-sm placeholder:text-[#9aa8a5] focus:border-[#638b89] focus:ring-2 focus:ring-[#638b89]/20"
+              class="h-11 w-full rounded-lg border border-[#d4dfda] bg-[#fbfcf9] px-3 text-sm text-[#203941] outline-none placeholder:text-sm placeholder:text-[#6c7e7d] focus:border-[#284b50] focus:ring-2 focus:ring-[#284b50]/20"
               name="email"
               type="email"
               autocomplete="email"
@@ -146,7 +147,7 @@ async function registrar() {
                 v-for="req in requisitosSenha"
                 :key="req.texto"
                 class="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold transition-colors"
-                :class="req.ok ? 'bg-green-50 text-green-700' : 'bg-[#f2f5f3] text-[#718281]'"
+                :class="req.ok ? 'bg-green-50 text-green-700' : 'bg-[#f2f5f3] text-[#557174]'"
               >
                 <span aria-hidden="true">{{ req.ok ? '✓' : '•' }}</span>
                 {{ req.texto }}
@@ -172,7 +173,7 @@ async function registrar() {
         </p>
 
         <button
-          class="mt-6 flex h-11 w-full cursor-pointer items-center justify-between rounded-lg border-0 bg-[#284b50] px-4 text-sm font-bold text-white transition duration-200 hover:bg-[#1f3d42] disabled:cursor-not-allowed disabled:opacity-60"
+          class="mt-6 flex h-11 w-full cursor-pointer items-center justify-between rounded-lg border-0 bg-[#284b50] px-4 text-sm font-bold text-white transition duration-200 hover:bg-[#1f3d42] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#284b50] focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60"
           type="submit"
           :disabled="authStore.carregando"
         >
@@ -180,7 +181,7 @@ async function registrar() {
           <span class="text-lg" aria-hidden="true">→</span>
         </button>
 
-        <p class="mt-5 text-center text-xs text-[#718281]">
+        <p class="mt-5 text-center text-xs text-[#557174]">
           Já possui uma conta?
           <RouterLink class="font-bold text-[#284b50] no-underline hover:underline" to="/login">Entrar</RouterLink>
         </p>

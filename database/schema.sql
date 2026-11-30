@@ -24,12 +24,16 @@ CREATE TABLE IF NOT EXISTS token_recuperacao_senha (
     codigo_hash VARCHAR(255) NOT NULL,
     expira_em   TIMESTAMP    NOT NULL,
     usado       BOOLEAN      NOT NULL DEFAULT FALSE,
+    tentativas  INTEGER      NOT NULL DEFAULT 0,
     criado_em   TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
+
+ALTER TABLE token_recuperacao_senha ADD COLUMN IF NOT EXISTS tentativas INTEGER NOT NULL DEFAULT 0;
 
 -- Registro de cada planilha enviada para processamento no ETL
 CREATE TABLE IF NOT EXISTS upload_lote (
     id                BIGSERIAL PRIMARY KEY,
+    usuario_id        BIGINT       REFERENCES usuarios(id) ON DELETE SET NULL,
     arquivo_nome      VARCHAR(255) NOT NULL,
     enviado_em        TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
     status            VARCHAR(30)  NOT NULL DEFAULT 'PROCESSANDO',
@@ -39,6 +43,8 @@ CREATE TABLE IF NOT EXISTS upload_lote (
     linhas_com_aviso  INTEGER      NOT NULL DEFAULT 0,
     mensagem          VARCHAR(500)
 );
+
+ALTER TABLE upload_lote ADD COLUMN IF NOT EXISTS usuario_id BIGINT REFERENCES usuarios(id) ON DELETE SET NULL;
 
 -- Cadastros auxiliares padronizados durante o tratamento dos dados
 CREATE TABLE IF NOT EXISTS consultor (
@@ -88,7 +94,10 @@ CREATE TABLE IF NOT EXISTS estatistica_lote (
     resultado TEXT      NOT NULL
 );
 
--- Índices para acelerar as buscas por lote e por data de envio
+-- Índices para acelerar as buscas por lote, usuário, token e por data de envio
+CREATE UNIQUE INDEX IF NOT EXISTS idx_usuarios_email_lower ON usuarios (LOWER(email));
+CREATE INDEX IF NOT EXISTS idx_token_rec_usuario ON token_recuperacao_senha(usuario_id);
+CREATE INDEX IF NOT EXISTS idx_upload_lote_usuario ON upload_lote(usuario_id);
 CREATE INDEX IF NOT EXISTS idx_cliente_lote ON cliente(lote_id);
 CREATE INDEX IF NOT EXISTS idx_contrato_cliente ON contrato(cliente_id);
 CREATE INDEX IF NOT EXISTS idx_upload_lote_enviado_em ON upload_lote(enviado_em DESC);

@@ -28,9 +28,22 @@ const estilosVariante = computed(() => {
 })
 
 function aoPressionarTecla(event) {
-  if (event.key === 'Escape' && uiStore.modal.aberto) {
+  if (!uiStore.modal.aberto) return
+  if (event.key === 'Escape') {
     event.preventDefault()
     uiStore.responderModal(false)
+    return
+  }
+  if (event.key === 'Tab') {
+    const focaveis = [botaoCancelar.value, botaoConfirmar.value].filter(Boolean)
+    if (focaveis.length < 2) return
+    const idx = focaveis.indexOf(document.activeElement)
+    event.preventDefault()
+    if (event.shiftKey) {
+      focaveis[idx <= 0 ? focaveis.length - 1 : idx - 1].focus()
+    } else {
+      focaveis[idx === -1 || idx >= focaveis.length - 1 ? 0 : idx + 1].focus()
+    }
   }
 }
 

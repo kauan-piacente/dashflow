@@ -5,7 +5,7 @@ import math
 import re
 import unicodedata
 from dataclasses import dataclass, field
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 
 import pandas as pd
 
@@ -15,6 +15,9 @@ COLUNAS = [
     "faturamento_anual", "servicos_contratados", "data_contratacao", "cidade", "uf",
 ]
 OBRIGATORIAS = COLUNAS[:8]
+RE_CODIGO = re.compile(r"^[A-Za-z0-9_-]{1,60}$")
+LIMITE_FATURAMENTO = 1_000_000_000_000.0
+ANO_MINIMO = 1990
 
 # Variações aceitas para os nomes das colunas vindos de JSON, CSV ou Excel
 ALIASES_COLUNAS = {
@@ -148,11 +151,15 @@ def padronizar_servicos(texto: str | list | None) -> list[str]:
 
 def parse_numero(v) -> float | None:
     """Converte valores numéricos ou textos monetários (brasileiro ou americano) para float."""
-    if _vazio(v):
+    if _vazio(v) or isinstance(v, bool):
         return None
     if isinstance(v, (int, float)):
-        return float(v) if math.isfinite(float(v)) else None
-    t = re.sub(r"\s", "", str(v).replace("R$", "").replace("\u00a0", ""))
+        f = float(v)
+        return f if math.isfinite(f) and f < LIMITE_FATURAMENTO else None
+    t = re.sub(r"[\s\u00a0]+", "", str(v))
+    t = re.sub(r"(?i)r\$", "", t)
+    if t.startswith("(") and t.endswith(")") and len(t) > 2:
+        t = "-" + t[1:-1]
     if not re.fullmatch(r"-?[0-9.,]+", t or ""):
         return None
     if "." in t and "," in t:
@@ -162,27 +169,46 @@ def parse_numero(v) -> float | None:
     elif "." in t and re.fullmatch(r"-?\d{1,3}(\.\d{3})+", t):
         t = t.replace(".", "")
     try:
-        return float(t)
+        f = float(t)
+        return f if math.isfinite(f) and f < LIMITE_FATURAMENTO else None
     except ValueError:
         return None
 
 
 def parse_data(v) -> date | None:
-    """Converte datas nos formatos ISO (aaaa-mm-dd) ou brasileiro (dd/mm/aaaa) para objeto date."""
-    if _vazio(v):
+    """Converte datas (ISO, brasileira ou serial Excel) dentro da janela válida (>= 1990 e <= hoje)."""
+    if _vazio(v) or isinstance(v, bool):
         return None
+
+    d: date | None = None
     if isinstance(v, (datetime, pd.Timestamp)):
-        return v.date()
-    if isinstance(v, date):
-        return v
-    t = str(v).strip()
-    m = re.match(r"^(\d{4})-(\d{2})-(\d{2})(?:[T ].*)?$", t)
-    try:
-        if m:
-            return date(int(m.group(1)), int(m.group(2)), int(m.group(3)))
-        return datetime.strptime(t, "%d/%m/%Y").date()
-    except ValueError:
+        d = v.date()
+    elif isinstance(v, date):
+        d = v
+    else:
+        t = str(v).strip()
+        if re.fullmatch(r"\d{5}(?:\.0+)?", t):
+            serial = int(float(t))
+            if 20000 <= serial <= 80000:
+                d = date(1899, 12, 30) + timedelta(days=serial)
+        else:
+            m = re.match(r"^(\d{4})-(\d{2})-(\d{2})(?:[T ].*)?$", t)
+            if m:
+                try:
+                    d = date(int(m.group(1)), int(m.group(2)), int(m.group(3)))
+                except ValueError:
+                    return None
+            else:
+                for fmt in ("%d/%m/%Y", "%d-%m-%Y", "%d.%m.%Y", "%d/%m/%y"):
+                    try:
+                        d = datetime.strptime(t, fmt).date()
+                        break
+                    except ValueError:
+                        continue
+
+    if d is None or d.year < ANO_MINIMO or d > date.today():
         return None
+    return d
 
 
 @dataclass
@@ -207,10 +233,15 @@ def tratar(bruto: pd.DataFrame) -> ResultadoTransformacao:
     df = df[["linha"] + COLUNAS].astype(object)
 
     # Limpeza inicial de espaços em branco nas colunas textuais
-    brutos = {c: df[c].copy() for c in COLUNAS}
     for c in COLUNAS:
         if c not in ("faturamento_anual", "data_contratacao", "servicos_contratados"):
             df[c] = _aplicar(df[c], limpar_texto)
+
+    limpos_antes = {
+        "segmento": df["segmento"].copy(),
+        "consultor": df["consultor"].copy(),
+        "nivel_cliente": df["nivel_cliente"].copy(),
+    }
 
     # Padronização de segmentos, códigos, nomes, níveis, UF e lista de serviços
     df["segmento_original"] = df["segmento"]
@@ -237,13 +268,22 @@ def tratar(bruto: pd.DataFrame) -> ResultadoTransformacao:
             vazio = (not row["servicos"]) if c == "servicos_contratados" else _vazio(row[c])
             if vazio:
                 motivos[i].append(f"{c}: vazio ou inválido")
+        if not _vazio(row["codigo_cliente"]) and not RE_CODIGO.fullmatch(str(row["codigo_cliente"])):
+            motivos[i].append("codigo_cliente: formato inválido")
         if i in desconhecidos_idx:
             motivos[i].append(f"segmento: '{row['segmento_original']}' não reconhecido")
         if not _vazio(row["nivel_cliente"]) and row["nivel_cliente"] not in NIVEIS:
             motivos[i].append(f"nivel_cliente: '{row['nivel_cliente']}' fora de A/B/C")
         if not _vazio(row["faturamento_anual"]) and row["faturamento_anual"] <= 0:
             motivos[i].append("faturamento_anual: deve ser maior do que zero")
-    duplicado = df["codigo_cliente"].notna() & df["codigo_cliente"].duplicated(keep="first")
+
+    # Detecta duplicados apenas entre registros que passaram nas validações anteriores
+    elegiveis = pd.Series([not m for m in motivos], index=df.index)
+    duplicado = (
+        elegiveis
+        & df["codigo_cliente"].notna()
+        & df.loc[elegiveis, "codigo_cliente"].duplicated(keep="first").reindex(df.index, fill_value=False)
+    )
     for i in df.index[duplicado]:
         motivos[i].append("codigo_cliente: duplicado")
 
@@ -251,18 +291,22 @@ def tratar(bruto: pd.DataFrame) -> ResultadoTransformacao:
     rejeitadas = df.loc[recusada, ["linha", "codigo_cliente", "nome_cliente"]].copy()
     rejeitadas["motivo"] = [" | ".join(motivos[i]) for i in df.index[recusada]]
 
-    # Contabiliza quantas células precisaram ser padronizadas para o relatório de qualidade
-    def mudou(coluna: str, original: pd.Series) -> int:
-        pares = zip(original, df[coluna])
-        return sum(1 for a, b in pares if not _vazio(a) and str(a) != ("" if _vazio(b) else str(b)))
+    validas_df = df[~recusada]
+
+    # Contabiliza padronizações reais apenas nas linhas válidas (ignorando espaços limpos no início)
+    def mudou(coluna: str) -> int:
+        if validas_df.empty:
+            return 0
+        orig = limpos_antes[coluna].loc[validas_df.index]
+        atual = validas_df[coluna]
+        return sum(1 for a, b in zip(orig, atual) if not _vazio(a) and str(a) != ("" if _vazio(b) else str(b)))
 
     padronizacoes = {
-        "segmento": mudou("segmento", brutos["segmento"]),
-        "consultor": mudou("consultor", brutos["consultor"]),
-        "nivel_cliente": mudou("nivel_cliente", brutos["nivel_cliente"]),
+        "segmento": mudou("segmento"),
+        "consultor": mudou("consultor"),
+        "nivel_cliente": mudou("nivel_cliente"),
     }
 
-    validas_df = df[~recusada]
     if not validas_df.empty:
         contagem = (
             validas_df[["segmento_original", "segmento"]]

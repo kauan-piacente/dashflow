@@ -6,6 +6,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
+import org.springframework.core.annotation.Order;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Component;
 
@@ -16,11 +17,10 @@ import com.senai.backend_java.repositories.UsuarioRepository;
 
 /**
  * Cria o primeiro ADMIN (já APROVADO) quando a aplicação sobe, usando app.admin.* do application.properties.
- *
- * <p>Necessário porque todo cadastro novo nasce PENDENTE: sem um admin inicial ninguém conseguiria aprovar ninguém.
- * Se o e-mail já existir, não faz nada (é seguro reiniciar a aplicação).
+ * Se o e-mail já existir ou nenhuma senha for configurada, não faz nada.
  */
 @Component
+@Order(2)
 public class AdminInicial implements ApplicationRunner {
     private static final Logger log = LoggerFactory.getLogger(AdminInicial.class);
 

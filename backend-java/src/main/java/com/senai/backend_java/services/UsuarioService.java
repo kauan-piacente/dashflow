@@ -31,7 +31,10 @@ public class UsuarioService {
      * @throws ApiException 401 se o usuário do token não existe mais no banco
      */
     public Usuario atual(Authentication authentication) {
-        return repo.findByEmailIgnoreCase(authentication.getName())
+        if (authentication != null && authentication.getDetails() instanceof Usuario u) {
+            return u;
+        }
+        return repo.findByEmailIgnoreCase(authentication != null ? authentication.getName() : "")
                 .orElseThrow(() -> new ApiException(HttpStatus.UNAUTHORIZED, "Sessão inválida. Entre novamente."));
     }
 

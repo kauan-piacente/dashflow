@@ -20,13 +20,22 @@ from limpeza import tratar
 log = logging.getLogger("analytics")
 
 
-def processar_lote(engine, arquivo_nome: str, linhas: list[dict],
-                   recebidas: int, invalidas: int, com_aviso: int) -> tuple[int, dict]:
+def processar_lote(
+    engine,
+    arquivo_nome: str,
+    linhas: list[dict],
+    recebidas: int,
+    invalidas: int,
+    com_aviso: int,
+    usuario_id: int | None = None,
+) -> tuple[int, dict]:
     """Cria o registro do lote, executa a limpeza e a análise estatística e persiste o resultado no banco."""
     import banco
     if not linhas:
         raise ValueError("O backend não enviou linhas válidas.")
-    lote_id = banco.criar_lote(engine, arquivo_nome, recebidas, invalidas, len(linhas), com_aviso)
+    lote_id = banco.criar_lote(
+        engine, arquivo_nome, recebidas, invalidas, len(linhas), com_aviso, usuario_id=usuario_id
+    )
     try:
         bruto = pd.DataFrame(linhas).astype(object)
         res = tratar(bruto)
@@ -34,9 +43,9 @@ def processar_lote(engine, arquivo_nome: str, linhas: list[dict],
         banco.gravar_resultado(engine, lote_id, res.tratado, payload, len(res.rejeitadas))
         log.info("Lote %s processado.", lote_id)
         return lote_id, payload
-    except Exception as e:  # noqa: BLE001
+    except Exception:  # noqa: BLE001
         log.exception("Falha no lote %s", lote_id)
-        banco.marcar_erro(engine, lote_id, f"Falha no ETL: {e}")
+        banco.marcar_erro(engine, lote_id, "Erro interno ao processar o lote no ETL.")
         raise
 
 
@@ -86,5 +95,5 @@ if __name__ == "__main__":
     if args.gravar:
         import banco
         engine = banco.criar_engine()
-        lote_id, _ = processar_lote(engine, caminho.name, linhas, len(linhas), len(res.rejeitadas), sum(res.padronizacoes.values()))
+        lote_id, _ = processar_lote(engine, caminho.name, linhas, len(linhas), 0, 0)
         print(f"Gravado com sucesso no banco! Lote ID = {lote_id}")

@@ -2,17 +2,15 @@
 import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useUploadStore } from '../stores/uploadStore'
-// Mantido comentado apenas para depuração dos status do backend e do Python
-// import { useAnalyticsStore } from '../stores/analyticsStore'
 import { useUiStore } from '../stores/uiStore'
 
 const router = useRouter()
 const uploadStore = useUploadStore()
-// const analyticsStore = useAnalyticsStore()
 const uiStore = useUiStore()
 
 const inputArquivo = ref(null)
 const arrastando = ref(false)
+const LIMITE_ERROS_EXIBIDOS = 100
 
 const etapas = [
   'Envio',
@@ -22,10 +20,6 @@ const etapas = [
   'Análise Python',
 ]
 
-// onMounted(() => {
-//   analyticsStore.verificarSaude()
-// })
-
 const colunasPrevia = computed(() =>
   uploadStore.dados.length
     ? Object.keys(uploadStore.dados[0]).filter((c) => !c.startsWith('_'))
@@ -33,6 +27,18 @@ const colunasPrevia = computed(() =>
 )
 
 const registrosPrevia = computed(() => uploadStore.dados.slice(0, 8))
+
+const errosVisiveis = computed(() =>
+  uploadStore.errosValidacao.slice(0, LIMITE_ERROS_EXIBIDOS)
+)
+
+const errosRestantes = computed(() =>
+  Math.max(0, uploadStore.errosValidacao.length - LIMITE_ERROS_EXIBIDOS)
+)
+
+const temLinhasValidas = computed(() =>
+  uploadStore.dados.some((reg) => !reg._problemas || reg._problemas.length === 0)
+)
 
 const insightsGerados = computed(
   () => uploadStore.resultadoEtl?.estatisticas?.insights || []
@@ -84,6 +90,7 @@ function baixarRelatorio() {
 }
 
 async function removerArquivo() {
+  if (uploadStore.processando || uploadStore.enviandoBackend) return
   if (uploadStore.dados.length > 0) {
     const confirmado = await uiStore.confirmar({
       titulo: 'Enviar outra planilha',
@@ -129,83 +136,29 @@ function formatarValor(valor) {
 
 <template>
   <section class="mx-auto w-full max-w-6xl px-4 pb-10 pt-5 sm:px-8 sm:pt-6">
-    <!-- Indicador de conectividade dos serviços -->
     <div class="mb-4 flex flex-wrap items-center justify-between gap-2">
       <div>
         <h1 class="text-xl font-extrabold text-[#284b50] sm:text-2xl">Importar Planilha</h1>
       </div>
-
-      <!-- Status dos serviços (mantido comentado apenas para depuração)
-      <div
-        v-if="analyticsStore.verificandoSaude && !analyticsStore.statusServicos.verificado"
-        class="flex items-center gap-2"
-        aria-busy="true"
-        aria-label="Verificando status dos serviços"
-      >
-        <div class="skeleton h-6 w-28 rounded-full"></div>
-        <div class="skeleton h-6 w-32 rounded-full"></div>
-      </div>
-
-      <div
-        v-else-if="analyticsStore.statusServicos.verificado"
-        class="flex flex-wrap items-center gap-2 text-[11px]"
-      >
-        <span
-          class="inline-flex items-center gap-1.5 rounded-full border px-3 py-1 font-medium"
-          :class="
-            analyticsStore.statusServicos.backend
-              ? 'border-green-200 bg-green-50 text-green-700'
-              : 'border-red-200 bg-red-50 text-red-700'
-          "
-        >
-          <span
-            class="h-1.5 w-1.5 rounded-full"
-            :class="analyticsStore.statusServicos.backend ? 'bg-green-500' : 'bg-red-500'"
-          ></span>
-          API Java {{ analyticsStore.statusServicos.backend ? 'Online' : 'Offline' }}
-        </span>
-        <span
-          class="inline-flex items-center gap-1.5 rounded-full border px-3 py-1 font-medium"
-          :class="
-            analyticsStore.statusServicos.pythonEtl
-              ? 'border-green-200 bg-green-50 text-green-700'
-              : 'border-amber-200 bg-amber-50 text-amber-700'
-          "
-        >
-          <span
-            class="h-1.5 w-1.5 rounded-full"
-            :class="analyticsStore.statusServicos.pythonEtl ? 'bg-green-500' : 'bg-amber-500'"
-          ></span>
-          Análise Python {{ analyticsStore.statusServicos.pythonEtl ? 'Online' : 'Offline' }}
-        </span>
-        <button
-          type="button"
-          @click="analyticsStore.verificarSaude(true)"
-          :disabled="analyticsStore.verificandoSaude"
-          class="cursor-pointer rounded-full border border-[#dfe7e1] bg-white px-2.5 py-1 font-medium text-[#557174] transition hover:bg-[#f7f8f3] disabled:opacity-50"
-          title="Verificar conexão novamente"
-        >
-          ↻
-        </button>
-      </div>
-      -->
     </div>
 
     <!-- Área de upload -->
     <div
       role="button"
       tabindex="0"
+      aria-label="Selecionar ou arrastar planilha Excel ou CSV para upload"
+      :aria-disabled="uploadStore.processando || uploadStore.enviandoBackend"
       @click="abrirSeletor"
       @keydown.enter.prevent="abrirSeletor"
       @keydown.space.prevent="abrirSeletor"
       @dragover.prevent="arrastando = true"
       @dragleave.prevent="arrastando = false"
       @drop.prevent="soltarArquivo"
-      class="flex min-h-36 cursor-pointer flex-col items-center justify-center gap-4 rounded-2xl border bg-white px-5 py-6 text-center shadow-[0_10px_35px_rgba(40,75,99,0.08)] transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-[#638b89] sm:flex-row sm:gap-5 sm:px-6 sm:text-left"
+      class="flex min-h-36 cursor-pointer flex-col items-center justify-center gap-4 rounded-2xl border bg-white px-5 py-6 text-center shadow-[0_10px_35px_rgba(40,75,80,0.08)] transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-[#284b50] sm:flex-row sm:gap-5 sm:px-6 sm:text-left"
       :class="[
         arrastando
-          ? 'border-[#284b63] bg-[#f7f8f3]'
-          : 'border-[#e4e4e4] hover:border-[#557174]',
+          ? 'border-[#284b50] bg-[#f7f8f3]'
+          : 'border-[#dfe7e1] hover:border-[#557174]',
         uploadStore.processando || uploadStore.enviandoBackend ? 'pointer-events-none opacity-85' : '',
       ]"
     >
@@ -220,7 +173,7 @@ function formatarValor(valor) {
       <!-- Ícone ou Spinner -->
       <svg
         v-if="!uploadStore.processando && !uploadStore.enviandoBackend"
-        class="h-10 w-10 shrink-0 text-[#b7b7b7]"
+        class="h-10 w-10 shrink-0 text-[#557174]"
         viewBox="0 0 32 32"
         fill="none"
         stroke="currentColor"
@@ -236,7 +189,7 @@ function formatarValor(valor) {
 
       <svg
         v-else
-        class="h-10 w-10 shrink-0 animate-spin text-[#284b63]"
+        class="h-10 w-10 shrink-0 animate-spin text-[#284b50]"
         xmlns="http://www.w3.org/2000/svg"
         fill="none"
         viewBox="0 0 24 24"
@@ -259,7 +212,7 @@ function formatarValor(valor) {
           }}
         </p>
 
-        <p class="mt-1 text-xs text-[#718281]">
+        <p class="mt-1 text-xs text-[#557174]">
           {{
             uploadStore.enviandoBackend
               ? 'Enviando linhas válidas ao backend Java e salvando resultados no PostgreSQL...'
@@ -279,19 +232,19 @@ function formatarValor(valor) {
       </div>
 
       <div class="relative grid grid-cols-5">
-        <div class="absolute left-[10%] right-[10%] top-[6px] h-px bg-[#dedede] sm:top-[34px]"></div>
+        <div class="absolute left-[10%] right-[10%] top-[6px] h-px bg-[#dfe7e1] sm:top-[34px]"></div>
 
         <div v-for="(etapa, index) in etapas" :key="etapa" class="relative flex flex-col items-center">
           <span
             class="mb-3 hidden text-center text-xs sm:mb-4 sm:block"
-            :class="index < uploadStore.etapa ? 'font-semibold text-[#284b63]' : 'text-[#777777]'"
+            :class="index < uploadStore.etapa ? 'font-semibold text-[#284b50]' : 'text-[#557174]'"
           >
             {{ etapa }}
           </span>
 
           <span
             class="z-10 h-3 w-3 rounded-full transition-colors"
-            :class="index < uploadStore.etapa ? 'bg-[#284b63]' : 'bg-[#d9d9d9]'"
+            :class="index < uploadStore.etapa ? 'bg-[#284b50]' : 'bg-[#dfe7e1]'"
           ></span>
         </div>
       </div>
@@ -303,14 +256,14 @@ function formatarValor(valor) {
         class="w-full max-w-md rounded-xl px-4 py-3 text-center text-xs transition-colors sm:px-8"
         :class="
           uploadStore.erro || uploadStore.erroEnvio
-            ? 'border border-red-200 bg-red-50 text-red-600'
+            ? 'border border-red-200 bg-red-50 text-red-700'
             : uploadStore.errosValidacao?.length && uploadStore.etapa === 5
-              ? 'border border-amber-200 bg-amber-50 text-amber-700'
+              ? 'border border-amber-200 bg-amber-50 text-amber-800'
               : uploadStore.etapa === 5 && uploadStore.resultadoEtl
-                ? 'border border-green-200 bg-green-50 text-green-700'
+                ? 'border border-green-200 bg-green-50 text-green-800'
                 : uploadStore.arquivo
-                  ? 'bg-[#edf3f1] text-[#284b63]'
-                  : 'bg-[#e8e8e8] text-[#666666]'
+                  ? 'bg-[#edf3f1] text-[#284b50]'
+                  : 'bg-[#f7f8f3] text-[#557174]'
         "
       >
         {{ uploadStore.erro || uploadStore.erroEnvio || uploadStore.mensagem }}
@@ -345,16 +298,18 @@ function formatarValor(valor) {
     <div
       v-if="uploadStore.erroEnvio"
       class="mx-auto mt-5 flex max-w-3xl flex-col items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 p-4 sm:flex-row"
+      role="alert"
     >
       <div class="text-xs text-red-700">
         <p class="font-semibold">Não foi possível concluir a análise no servidor</p>
-        <p class="mt-1 text-red-600">{{ uploadStore.erroEnvio }}</p>
+        <p class="mt-1 text-red-700">{{ uploadStore.erroEnvio }}</p>
       </div>
       <button
+        v-if="temLinhasValidas"
         type="button"
         @click="reenviarAnalise"
         :disabled="uploadStore.enviandoBackend"
-        class="min-h-10 w-full shrink-0 cursor-pointer rounded-full bg-[#284b63] px-4 py-2 text-xs font-semibold text-white transition hover:bg-[#1f3a4d] disabled:opacity-60 sm:w-auto"
+        class="min-h-10 w-full shrink-0 cursor-pointer rounded-full bg-[#284b50] px-4 py-2 text-xs font-semibold text-white transition hover:bg-[#1f3d42] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#284b50] disabled:opacity-60 sm:w-auto"
       >
         Tentar enviar novamente
       </button>
@@ -370,9 +325,9 @@ function formatarValor(valor) {
           <span class="inline-flex items-center gap-1.5 rounded-full bg-green-100 px-3 py-0.5 text-[11px] font-bold text-green-800">
             Lote #{{ uploadStore.resultadoEtl.loteId }} salvo no banco
           </span>
-          <h3 class="mt-2 text-base font-bold text-green-900">
+          <h2 class="mt-2 text-base font-bold text-green-900">
             Análise estatística concluída pelo Python
-          </h3>
+          </h2>
           <p class="mt-1 text-xs text-green-800">
             {{ uploadStore.resultadoEtl.linhasValidas }} clientes analisados
             <template v-if="uploadStore.resultadoEtl.linhasInvalidas > 0">
@@ -388,14 +343,14 @@ function formatarValor(valor) {
           <button
             type="button"
             @click="router.push('/dashboard')"
-            class="min-h-10 flex-1 cursor-pointer rounded-full bg-[#284b50] px-5 py-2 text-xs font-bold text-white transition hover:bg-[#1f3d42] sm:flex-initial"
+            class="min-h-10 flex-1 cursor-pointer rounded-full bg-[#284b50] px-5 py-2 text-xs font-bold text-white transition hover:bg-[#1f3d42] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#284b50] sm:flex-initial"
           >
             Abrir Dashboard →
           </button>
           <button
             type="button"
             @click="router.push('/insights')"
-            class="min-h-10 flex-1 cursor-pointer rounded-full border border-[#284b50] bg-white px-5 py-2 text-xs font-bold text-[#284b50] transition hover:bg-[#f7f8f3] sm:flex-initial"
+            class="min-h-10 flex-1 cursor-pointer rounded-full border border-[#284b50] bg-white px-5 py-2 text-xs font-bold text-[#284b50] transition hover:bg-[#f7f8f3] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#284b50] sm:flex-initial"
           >
             Ver Insights
           </button>
@@ -420,17 +375,20 @@ function formatarValor(valor) {
       v-if="uploadStore.errosValidacao?.length"
       class="mx-auto mt-6 max-w-4xl rounded-xl border border-amber-200 bg-amber-50 p-4 sm:p-5"
     >
-      <h3 class="mb-2 text-sm font-semibold text-amber-800">
+      <h2 class="mb-2 text-sm font-semibold text-amber-900">
         Problemas encontrados na validação ({{ uploadStore.errosValidacao.length }})
-      </h3>
-      <p class="mb-3 text-xs text-amber-700">
-        As linhas com erro impeditivo foram descartadas automaticamente; apenas os registros íntegros seguem para o Python.
+      </h2>
+      <p class="mb-3 text-xs text-amber-800">
+        As linhas com erro impeditivo foram descartadas automaticamente; apenas os registros íntegros seguem para a análise.
       </p>
-      <ul class="max-h-56 space-y-1 overflow-y-auto text-xs text-amber-800">
-        <li v-for="(erro, index) in uploadStore.errosValidacao" :key="index">
+      <ul class="max-h-56 space-y-1 overflow-y-auto text-xs text-amber-900">
+        <li v-for="(erro, index) in errosVisiveis" :key="index">
           • {{ erro }}
         </li>
       </ul>
+      <p v-if="errosRestantes > 0" class="mt-2 text-xs font-semibold text-amber-900">
+        + {{ errosRestantes }} outro(s) erro(s) não listado(s) aqui (baixe o relatório PDF para ver todos).
+      </p>
     </div>
 
     <!-- Resumo rápido dos dados processados -->
@@ -442,24 +400,24 @@ function formatarValor(valor) {
         <span class="font-semibold text-[#284b50]">Linhas lidas:</span>
         <span>{{ uploadStore.estatisticas.totalLinhas }}</span>
       </div>
-      <div class="hidden h-3 w-px bg-[#e4e4e4] sm:block"></div>
+      <div class="hidden h-3 w-px bg-[#dfe7e1] sm:block"></div>
       <div class="flex items-center gap-1.5">
         <span class="font-semibold text-[#284b50]">Colunas:</span>
         <span>{{ uploadStore.estatisticas.totalColunas }}</span>
       </div>
-      <div class="hidden h-3 w-px bg-[#e4e4e4] sm:block"></div>
+      <div class="hidden h-3 w-px bg-[#dfe7e1] sm:block"></div>
       <div class="flex items-center gap-1.5">
         <span class="font-semibold text-[#284b50]">Linhas válidas:</span>
         <span class="font-medium text-green-700">{{ uploadStore.estatisticas.linhasValidas }}</span>
       </div>
-      <div class="hidden h-3 w-px bg-[#e4e4e4] sm:block"></div>
+      <div class="hidden h-3 w-px bg-[#dfe7e1] sm:block"></div>
       <div class="flex items-center gap-1.5">
         <span class="font-semibold text-[#284b50]">Conflitos:</span>
-        <span :class="uploadStore.estatisticas.totalConflitos > 0 ? 'font-medium text-amber-700' : 'text-[#777]'">
+        <span :class="uploadStore.estatisticas.totalConflitos > 0 ? 'font-medium text-amber-800' : 'text-[#557174]'">
           {{ uploadStore.estatisticas.totalConflitos }}
         </span>
       </div>
-      <div class="hidden h-3 w-px bg-[#e4e4e4] sm:block"></div>
+      <div class="hidden h-3 w-px bg-[#dfe7e1] sm:block"></div>
       <div class="col-span-2 flex items-center gap-1.5 sm:col-span-1">
         <span class="font-semibold text-[#284b50]">Faturamento:</span>
         <span>
@@ -475,38 +433,19 @@ function formatarValor(valor) {
     <!-- Prévia dos dados tratados -->
     <section
       v-if="uploadStore.etapa === 5 && uploadStore.dados.length"
-      class="mx-auto mt-6 max-w-6xl overflow-hidden rounded-2xl border border-[#dfe7e1] bg-white shadow-[0_10px_35px_rgba(40,75,99,0.06)]"
+      class="mx-auto mt-6 max-w-6xl overflow-hidden rounded-2xl border border-[#dfe7e1] bg-white shadow-[0_10px_35px_rgba(40,75,80,0.06)]"
     >
       <div
         class="flex flex-col gap-3 border-b border-[#edf0ed] px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6 sm:py-5"
       >
         <div>
-          <h3 class="text-base font-bold text-[#284b50]">Prévia dos dados tratados</h3>
-          <p class="mt-1 text-xs text-[#718281]">Confira os primeiros registros processados.</p>
+          <h2 class="text-base font-bold text-[#284b50]">Prévia dos dados tratados</h2>
+          <p class="mt-1 text-xs text-[#557174]">Confira os primeiros registros processados.</p>
         </div>
 
-        <div class="flex flex-wrap items-center gap-2.5 sm:gap-3">
-          <span class="w-fit rounded-full bg-[#f7f8f3] px-3 py-1.5 text-xs font-semibold text-[#557174]">
-            {{ registrosPrevia.length }} de {{ uploadStore.dados.length }} registros
-          </span>
-
-          <button
-            type="button"
-            :disabled="uploadStore.gerandoPdf"
-            @click="baixarRelatorio"
-            class="inline-flex min-h-9 cursor-pointer items-center gap-2 rounded-full bg-[#284b63] px-4 py-1.5 text-xs font-semibold text-white shadow-sm transition-all hover:bg-[#1f3a4d] hover:shadow-md disabled:cursor-not-allowed disabled:opacity-60"
-          >
-            <svg class="h-4 w-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2" aria-hidden="true">
-              <path
-                stroke-linecap="round"
-                stroke-linejoin="round"
-                d="M7 21h10a2 2 0 002-2V9.414a1 1 0 00-.293-.707l-5.414-5.414A1 1 0 0012.586 3H7a2 2 0 00-2 2v14a2 2 0 002 2z"
-              />
-              <path stroke-linecap="round" stroke-linejoin="round" d="M12 11v6m0 0l-2.5-2.5M12 17l2.5-2.5" />
-            </svg>
-            {{ uploadStore.gerandoPdf ? 'Gerando PDF...' : 'Baixar Relatório (PDF)' }}
-          </button>
-        </div>
+        <span class="w-fit rounded-full bg-[#f7f8f3] px-3 py-1.5 text-xs font-semibold text-[#557174]">
+          {{ registrosPrevia.length }} de {{ uploadStore.dados.length }} registros
+        </span>
       </div>
 
       <div class="overflow-x-auto">
@@ -537,7 +476,7 @@ function formatarValor(valor) {
                 <span
                   v-if="registro._problemas && registro._problemas.length > 0"
                   :title="registro._problemas.join('; ')"
-                  class="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-[10px] font-semibold text-amber-700"
+                  class="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-[10px] font-semibold text-amber-800"
                 >
                   <span class="h-1.5 w-1.5 rounded-full bg-amber-500"></span>
                   Alerta ({{ registro._problemas.length }})
@@ -554,7 +493,8 @@ function formatarValor(valor) {
               <td
                 v-for="coluna in colunasPrevia"
                 :key="`${index}-${coluna}`"
-                class="max-w-56 whitespace-nowrap px-4 py-3 text-xs text-[#4d4d4d] sm:px-5"
+                :title="formatarValor(registro[coluna])"
+                class="max-w-56 truncate whitespace-nowrap px-4 py-3 text-xs text-[#233f47] sm:px-5"
               >
                 {{ formatarValor(registro[coluna]) }}
               </td>
@@ -571,7 +511,7 @@ function formatarValor(valor) {
         type="button"
         :disabled="uploadStore.gerandoPdf"
         @click="baixarRelatorio"
-        class="inline-flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-full bg-[#284b63] px-6 py-2.5 text-xs font-semibold text-white shadow-[0_4px_12px_rgba(40,75,99,0.15)] transition-all hover:bg-[#1f3a4d] hover:shadow-md disabled:cursor-not-allowed disabled:opacity-60"
+        class="inline-flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-full bg-[#284b50] px-6 py-2.5 text-xs font-semibold text-white shadow-[0_4px_12px_rgba(40,75,80,0.15)] transition-all hover:bg-[#1f3d42] hover:shadow-md focus:outline-none focus-visible:ring-2 focus-visible:ring-[#284b50] focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60"
       >
         <svg class="h-4 w-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2" aria-hidden="true">
           <path
@@ -581,13 +521,14 @@ function formatarValor(valor) {
           />
           <path stroke-linecap="round" stroke-linejoin="round" d="M12 11v6m0 0l-2.5-2.5M12 17l2.5-2.5" />
         </svg>
-        {{ uploadStore.gerandoPdf ? 'Gerando PDF...' : 'Baixar relatório dos dados processados (PDF)' }}
+        {{ uploadStore.gerandoPdf ? 'Gerando PDF...' : 'Baixar Relatório (PDF)' }}
       </button>
 
       <button
         type="button"
+        :disabled="uploadStore.processando || uploadStore.enviandoBackend"
         @click="removerArquivo"
-        class="min-h-11 cursor-pointer rounded-full border border-[#d7dfdc] bg-white px-5 py-2.5 text-xs font-medium text-[#557174] transition-colors hover:bg-[#f1f4f2]"
+        class="min-h-11 cursor-pointer rounded-full border border-[#dfe7e1] bg-white px-5 py-2.5 text-xs font-medium text-[#557174] transition-colors hover:bg-[#f7f8f3] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#284b50] disabled:cursor-not-allowed disabled:opacity-50"
       >
         Enviar outra planilha
       </button>

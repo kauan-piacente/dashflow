@@ -1,9 +1,10 @@
 <script setup>
-import { reactive, ref } from 'vue'
+import { onUnmounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import PasswordInput from '../components/PasswordInput.vue'
 import { useAuthStore } from '../stores/authStore'
 import { useUiStore } from '../stores/uiStore'
+import { destinoSeguroRedirect, validarSenha } from '../utils/validators'
 
 const router = useRouter()
 const route = useRoute()
@@ -29,6 +30,11 @@ const recForm = reactive({
 const recMensagem = ref('')
 const recErro = ref('')
 const codigoTeste = ref('')
+let recTimer = null
+
+onUnmounted(() => {
+  if (recTimer) clearTimeout(recTimer)
+})
 
 async function entrar() {
   erro.value = ''
@@ -39,8 +45,7 @@ async function entrar() {
       titulo: 'Acesso liberado',
       mensagem: `Bem-vindo, ${authStore.nomeUsuario}!`,
     })
-    const destino = typeof route.query.redirect === 'string' ? route.query.redirect : '/dashboard'
-    router.push(destino)
+    router.push(destinoSeguroRedirect(route.query.redirect))
   } catch (e) {
     erro.value = e.message || 'E-mail ou senha incorretos.'
   }
@@ -77,10 +82,21 @@ async function solicitarCodigo() {
 async function confirmarRedefinicao() {
   recErro.value = ''
   recMensagem.value = ''
+  if (recTimer) clearTimeout(recTimer)
+
+  if (!/^\d{6}$/.test(recForm.codigo.trim())) {
+    recErro.value = 'Informe o código numérico de 6 dígitos.'
+    return
+  }
+  if (!validarSenha(recForm.novaSenha)) {
+    recErro.value = 'A nova senha deve ter de 8 a 72 caracteres, incluindo letras e números.'
+    return
+  }
+
   try {
     const resp = await authStore.redefinirSenha({
       email: recForm.email,
-      codigo: recForm.codigo,
+      codigo: recForm.codigo.trim(),
       novaSenha: recForm.novaSenha,
     })
     recMensagem.value = resp.mensagem || 'Senha redefinida com sucesso!'
@@ -91,7 +107,7 @@ async function confirmarRedefinicao() {
       titulo: 'Senha atualizada',
       mensagem: 'Você já pode entrar com sua nova senha.',
     })
-    setTimeout(() => {
+    recTimer = setTimeout(() => {
       recuperando.value = false
     }, 1500)
   } catch (e) {
@@ -104,7 +120,7 @@ async function confirmarRedefinicao() {
   <main class="flex min-h-dvh flex-col items-center bg-[#f7f8f3] text-[#233f47]">
     <nav class="flex w-full max-w-5xl items-center justify-between px-5 pt-5 sm:px-10 sm:pt-7" aria-label="Navegação auxiliar">
       <RouterLink
-        class="inline-flex min-h-10 items-center gap-2 text-xs font-medium text-[#557174] no-underline transition-colors hover:text-[#233f47]"
+        class="inline-flex min-h-10 items-center gap-2 text-xs font-medium text-[#557174] no-underline transition-colors hover:text-[#233f47] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#284b50]"
         to="/"
       >
         <span class="text-base" aria-hidden="true">←</span>
@@ -116,7 +132,7 @@ async function confirmarRedefinicao() {
       <h1 class="font-baloo m-0 text-4xl font-extrabold leading-none tracking-tight text-[#284b50] sm:text-6xl">
         Dashflow
       </h1>
-      <p class="mt-2 max-w-md text-center text-sm leading-6 text-[#6c7e7d]">
+      <p class="mt-2 max-w-md text-center text-sm leading-6 text-[#557174]">
         Sua rotina de dados mais simples, organizada e inteligente.
       </p>
     </section>
@@ -128,15 +144,15 @@ async function confirmarRedefinicao() {
         class="flex w-full max-w-md flex-col rounded-2xl border border-[#dfe7e1] bg-white p-6 shadow-[0_18px_50px_rgba(40,75,80,0.08)] sm:p-10"
         @submit.prevent="entrar"
       >
-        <p class="mb-2 text-[0.58rem] font-bold tracking-[0.14em] text-[#6b8b8a]">ACESSO À SUA CONTA</p>
+        <p class="mb-2 text-xs font-bold tracking-[0.14em] text-[#3c6e71]">ACESSO À SUA CONTA</p>
         <h2 class="m-0 text-2xl font-semibold text-[#233f47]">Bem-vindo de volta!</h2>
-        <p class="mb-6 mt-2 text-sm leading-6 text-[#718281]">Entre para continuar acompanhando seus dados.</p>
+        <p class="mb-6 mt-2 text-sm leading-6 text-[#557174]">Entre para continuar acompanhando seus dados.</p>
 
-        <label class="mb-1.5 text-xs font-bold text-[#3d5558]" for="email">EMAIL</label>
+        <label class="mb-1.5 text-xs font-bold text-[#3d5558]" for="email">E-MAIL</label>
         <input
           id="email"
           v-model="form.email"
-          class="mb-5 h-11 w-full rounded-lg border border-[#d4dfda] bg-[#fbfcf9] px-3 text-sm text-[#203941] outline-none placeholder:text-sm placeholder:text-[#9aa8a5] focus:border-[#638b89] focus:ring-2 focus:ring-[#638b89]/20"
+          class="mb-5 h-11 w-full rounded-lg border border-[#d4dfda] bg-[#fbfcf9] px-3 text-sm text-[#203941] outline-none placeholder:text-sm placeholder:text-[#6c7e7d] focus:border-[#284b50] focus:ring-2 focus:ring-[#284b50]/20"
           name="email"
           type="email"
           autocomplete="email"
@@ -155,11 +171,11 @@ async function confirmarRedefinicao() {
         />
 
         <div class="mt-4 flex flex-wrap items-center justify-between gap-3">
-          <label class="flex min-h-9 cursor-pointer items-center gap-2 text-xs text-[#718281]" for="remember">
+          <label class="flex min-h-9 cursor-pointer items-center gap-2 text-xs text-[#557174]" for="remember">
             <input
               id="remember"
               v-model="form.lembrar"
-              class="m-0 h-4 w-4 accent-[#638b89]"
+              class="m-0 h-4 w-4 accent-[#284b50]"
               name="remember"
               type="checkbox"
             />
@@ -168,7 +184,7 @@ async function confirmarRedefinicao() {
           <button
             type="button"
             @click="abrirRecuperacao"
-            class="min-h-9 cursor-pointer border-0 bg-transparent p-0 text-xs font-medium text-[#557174] hover:text-[#233f47] hover:underline"
+            class="min-h-9 cursor-pointer border-0 bg-transparent p-0 text-xs font-medium text-[#557174] hover:text-[#233f47] hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-[#284b50]"
           >
             Esqueci a senha
           </button>
@@ -183,7 +199,7 @@ async function confirmarRedefinicao() {
         </p>
 
         <button
-          class="mt-6 flex h-11 w-full cursor-pointer items-center justify-between rounded-lg border-0 bg-[#284b50] px-4 text-sm font-bold text-white transition duration-200 hover:bg-[#1f3d42] disabled:cursor-not-allowed disabled:opacity-60"
+          class="mt-6 flex h-11 w-full cursor-pointer items-center justify-between rounded-lg border-0 bg-[#284b50] px-4 text-sm font-bold text-white transition duration-200 hover:bg-[#1f3d42] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#284b50] focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60"
           type="submit"
           :disabled="authStore.carregando"
         >
@@ -191,7 +207,7 @@ async function confirmarRedefinicao() {
           <span class="text-lg" aria-hidden="true">→</span>
         </button>
 
-        <p class="mt-6 text-center text-xs text-[#718281]">
+        <p class="mt-6 text-center text-xs text-[#557174]">
           Ainda não tem uma conta?
           <RouterLink class="font-bold text-[#284b50] no-underline hover:underline" to="/register">
             Criar cadastro
@@ -204,9 +220,9 @@ async function confirmarRedefinicao() {
         v-else
         class="flex w-full max-w-md flex-col rounded-2xl border border-[#dfe7e1] bg-white p-6 shadow-[0_18px_50px_rgba(40,75,80,0.08)] sm:p-10"
       >
-        <p class="mb-2 text-[0.58rem] font-bold tracking-[0.14em] text-[#6b8b8a]">RECUPERAÇÃO DE ACESSO</p>
+        <p class="mb-2 text-xs font-bold tracking-[0.14em] text-[#3c6e71]">RECUPERAÇÃO DE ACESSO</p>
         <h2 class="m-0 text-2xl font-semibold text-[#233f47]">Redefinir senha</h2>
-        <p class="mb-6 mt-2 text-sm leading-6 text-[#718281]">
+        <p class="mb-6 mt-2 text-sm leading-6 text-[#557174]">
           {{
             etapaRecuperacao === 1
               ? 'Informe o e-mail da sua conta para gerar um código temporário.'
@@ -215,14 +231,14 @@ async function confirmarRedefinicao() {
         </p>
 
         <form v-if="etapaRecuperacao === 1" @submit.prevent="solicitarCodigo" class="flex flex-col">
-          <label class="mb-1.5 text-xs font-bold text-[#3d5558]" for="rec-email">EMAIL</label>
+          <label class="mb-1.5 text-xs font-bold text-[#3d5558]" for="rec-email">E-MAIL</label>
           <input
             id="rec-email"
             v-model="recForm.email"
             type="email"
             required
             placeholder="seu@email.com"
-            class="h-11 w-full rounded-lg border border-[#d4dfda] bg-[#fbfcf9] px-3 text-sm text-[#203941] outline-none focus:border-[#638b89] focus:ring-2 focus:ring-[#638b89]/20"
+            class="h-11 w-full rounded-lg border border-[#d4dfda] bg-[#fbfcf9] px-3 text-sm text-[#203941] outline-none placeholder:text-[#6c7e7d] focus:border-[#284b50] focus:ring-2 focus:ring-[#284b50]/20"
           />
 
           <p
@@ -236,7 +252,7 @@ async function confirmarRedefinicao() {
           <button
             type="submit"
             :disabled="authStore.carregando"
-            class="mt-6 flex h-11 w-full cursor-pointer items-center justify-between rounded-lg bg-[#284b50] px-4 text-sm font-bold text-white transition hover:bg-[#1f3d42] disabled:opacity-60"
+            class="mt-6 flex h-11 w-full cursor-pointer items-center justify-between rounded-lg bg-[#284b50] px-4 text-sm font-bold text-white transition hover:bg-[#1f3d42] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#284b50] focus-visible:ring-offset-2 disabled:opacity-60"
           >
             <span>{{ authStore.carregando ? 'Enviando...' : 'Gerar código' }}</span>
             <span aria-hidden="true">→</span>
@@ -258,9 +274,11 @@ async function confirmarRedefinicao() {
               v-model="recForm.codigo"
               type="text"
               inputmode="numeric"
+              maxlength="6"
+              autocomplete="one-time-code"
               required
               placeholder="000000"
-              class="h-11 w-full rounded-lg border border-[#d4dfda] bg-[#fbfcf9] px-3 text-sm text-[#203941] outline-none focus:border-[#638b89] focus:ring-2 focus:ring-[#638b89]/20"
+              class="h-11 w-full rounded-lg border border-[#d4dfda] bg-[#fbfcf9] px-3 text-sm text-[#203941] outline-none placeholder:text-[#6c7e7d] focus:border-[#284b50] focus:ring-2 focus:ring-[#284b50]/20"
             />
           </div>
 
@@ -295,7 +313,7 @@ async function confirmarRedefinicao() {
           <button
             type="submit"
             :disabled="authStore.carregando"
-            class="mt-2 flex h-11 w-full cursor-pointer items-center justify-between rounded-lg bg-[#284b50] px-4 text-sm font-bold text-white transition hover:bg-[#1f3d42] disabled:opacity-60"
+            class="mt-2 flex h-11 w-full cursor-pointer items-center justify-between rounded-lg bg-[#284b50] px-4 text-sm font-bold text-white transition hover:bg-[#1f3d42] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#284b50] focus-visible:ring-offset-2 disabled:opacity-60"
           >
             <span>{{ authStore.carregando ? 'Redefinindo...' : 'Salvar nova senha' }}</span>
             <span aria-hidden="true">→</span>
@@ -305,7 +323,7 @@ async function confirmarRedefinicao() {
         <button
           type="button"
           @click="recuperando = false"
-          class="mt-5 min-h-9 cursor-pointer border-0 bg-transparent text-xs font-semibold text-[#557174] hover:text-[#284b50] hover:underline"
+          class="mt-5 min-h-9 cursor-pointer border-0 bg-transparent text-xs font-semibold text-[#557174] hover:text-[#284b50] hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-[#284b50]"
         >
           ← Voltar ao login
         </button>

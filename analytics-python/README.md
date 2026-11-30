@@ -120,7 +120,7 @@ Uma linha é separada para `rejeitadas` (com registro exato da linha e dos motiv
 | **Moda** | `segmentoMaisFrequente`, `nivelMaisFrequente`, `servicoMaisContratado` | Valor mais frequente em cada dimensão (`serie.dropna().mode()`). |
 
 ### Agrupamentos, Série Temporal e Insights
-* **Dimensões agrupadas:** `porSegmento` (com contagem dos níveis A/B/C), `porNivel` (Curva ABC), `porConsultor`, `porCidade`, `porServico` (contratos únicos, percentual de adesão e faturamento médio) e `topClientes` (top 5 por faturamento).
+* **Dimensões agrupadas:** `porSegmento` (com contagem dos níveis A/B/C), `porNivel` (Distribuição por Nível de Cliente A/B/C), `porConsultor`, `porCidade`, `porServico` (contratos únicos, percentual de adesão e faturamento médio) e `topClientes` (top 5 por faturamento).
 * **Série mensal (`porMes`):** agrupa contratações e receita por mês (`YYYY-MM`), preenche meses sem movimento com zero via `pd.period_range` e calcula o total `acumulado` de clientes.
 * **Correlação → Linguagem de Negócio:** `analise._correlacao` calcula Pearson e Spearman entre `qtd_servicos` e `faturamento_anual` usando `scipy.stats`, e `insights.gerar_insights` converte esse sinal em recomendações acionáveis (por exemplo, oportunidade de *cross-sell* quando há relação positiva relevante), sem expor jargão estatístico técnico ao usuário final.
 
@@ -130,8 +130,8 @@ Uma linha é separada para `rejeitadas` (com registro exato da linha e dos motiv
 
 ```bash
 cd analytics-python
-copy .env-example .env
-# Configure DB_HOST, DB_PORT, DB_NAME, DB_USER, DB_PASSWORD, DB_SSLMODE e ETL_API_KEY (opcional)
+copy .env.example .env
+# Configure DB_HOST, DB_PORT, DB_NAME, DB_USER, DB_PASSWORD, DB_SSLMODE e ETL_DEV=1 (local)
 
 python -m venv .venv
 .\.venv\Scripts\activate

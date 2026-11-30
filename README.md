@@ -4,7 +4,7 @@
 
 ## Sobre o Projeto
 
-O **Dashflow** transforma planilhas operacionais de clientes em indicadores executivos, curva ABC, série histórica mensal e recomendações de negócio. O sistema é organizado em **três camadas desacopladas** conectadas a um banco **PostgreSQL (Neon)** compartilhado:
+O **Dashflow** transforma planilhas operacionais de clientes em indicadores executivos, distribuição por nível de cliente (A/B/C), série histórica mensal e recomendações de negócio. O sistema é organizado em **três camadas desacopladas** conectadas a um banco **PostgreSQL (Neon)** compartilhado:
 
 | Pasta | Responsabilidade | Documentação |
 | :--- | :--- | :--- |
@@ -64,8 +64,8 @@ Inicie pelo banco e pelo serviço Python para garantir que o schema completo (`d
 
 ```bash
 cd analytics-python
-copy .env-example .env
-# Preencha DB_HOST, DB_PORT, DB_NAME, DB_USER, DB_PASSWORD, DB_SSLMODE e ETL_API_KEY (opcional local)
+copy .env.example .env
+# Preencha DB_HOST, DB_PORT, DB_NAME, DB_USER, DB_PASSWORD, DB_SSLMODE e ETL_DEV=1 (local)
 
 python -m venv .venv
 .\.venv\Scripts\activate
@@ -85,10 +85,11 @@ uvicorn api:app --reload --port 8000
 
 ### 2. Back-end Java Spring Boot (`:8080`)
 
-Com o banco e o Python no ar, configure as sobrescritas locais em `backend-java/src/main/resources/application-local.properties` (arquivo ignorado pelo Git) ou via variáveis de ambiente (`DB_URL`, `DB_USER`, `DB_PASSWORD`, `JWT_SECRET`, `ETL_URL`, `ETL_KEY`, `CORS_ORIGINS`):
+Com o banco e o Python no ar, use o perfil `dev` (`SPRING_PROFILES_ACTIVE=dev`) ou configure as sobrescritas locais em `backend-java/src/main/resources/application-local.properties` (arquivo ignorado pelo Git) ou via variáveis de ambiente (`DB_URL`, `DB_USER`, `DB_PASSWORD`, `JWT_SECRET`, `ETL_URL`, `ETL_KEY`, `CORS_ORIGINS`):
 
 ```bash
 cd backend-java
+set SPRING_PROFILES_ACTIVE=dev
 .\mvnw.cmd spring-boot:run
 ```
 

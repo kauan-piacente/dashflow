@@ -64,6 +64,19 @@ const MAPA_SEGMENTOS = {
 }
 
 const PARTICULAS = new Set(['de', 'da', 'do', 'das', 'dos', 'e'])
+const RE_CODIGO_CLIENTE = /^[A-Za-z0-9_-]{1,60}$/
+const ANO_MINIMO_DATA = 1990
+const LIMITE_FATURAMENTO = 1_000_000_000_000
+const TAMANHOS_MAXIMOS = {
+  codigo_cliente: 60,
+  nome_cliente: 255,
+  consultor: 120,
+  segmento: 80,
+  nivel_cliente: 20,
+  servicos_contratados: 400,
+  cidade: 120,
+  uf: 10,
+}
 
 function normalizarCabecalho(nome) {
   const semAcento = String(nome || '')
@@ -107,28 +120,28 @@ function parseNumero(valor) {
   return Number.isFinite(n) ? n : null
 }
 
+function validarCalendario(ano, mes, dia) {
+  if (ano < ANO_MINIMO_DATA || mes < 1 || mes > 12 || dia < 1 || dia > 31) return ''
+  const d = new Date(ano, mes - 1, dia)
+  if (Number.isNaN(d.getTime()) || d.getFullYear() !== ano || d.getMonth() + 1 !== mes || d.getDate() !== dia) {
+    return ''
+  }
+  return `${String(ano).padStart(4, '0')}-${String(mes).padStart(2, '0')}-${String(dia).padStart(2, '0')}`
+}
+
 function formatarDataIso(valor) {
   if (valor === null || valor === undefined || valor === '') return ''
   if (valor instanceof Date && !Number.isNaN(valor.getTime())) {
-    const ano = valor.getFullYear()
-    const mes = String(valor.getMonth() + 1).padStart(2, '0')
-    const dia = String(valor.getDate()).padStart(2, '0')
-    return `${ano}-${mes}-${dia}`
+    return validarCalendario(valor.getFullYear(), valor.getMonth() + 1, valor.getDate())
   }
   const texto = String(valor).trim()
   const iso = texto.match(/^(\d{4})-(\d{2})-(\d{2})(?:[T ].*)?$/)
   if (iso) {
-    return `${iso[1]}-${iso[2]}-${iso[3]}`
+    return validarCalendario(Number(iso[1]), Number(iso[2]), Number(iso[3]))
   }
   const br = texto.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/)
   if (br) {
-    const dia = br[1].padStart(2, '0')
-    const mes = br[2].padStart(2, '0')
-    const ano = br[3]
-    const d = new Date(`${ano}-${mes}-${dia}T00:00:00`)
-    if (!Number.isNaN(d.getTime()) && d.getFullYear() === Number(ano) && d.getMonth() + 1 === Number(mes) && d.getDate() === Number(dia)) {
-      return `${ano}-${mes}-${dia}`
-    }
+    return validarCalendario(Number(br[3]), Number(br[2]), Number(br[1]))
   }
   return ''
 }
@@ -197,10 +210,15 @@ export const useUploadStore = defineStore('upload', {
         .map((d) => parseNumero(d.faturamento_anual))
         .filter((f) => f !== null && f > 0)
 
-      const faturamentoTotal = faturamentos.reduce((acc, curr) => acc + curr, 0)
+      let faturamentoTotal = 0
+      let faturamentoMaximo = faturamentos.length > 0 ? faturamentos[0] : 0
+      let faturamentoMinimo = faturamentos.length > 0 ? faturamentos[0] : 0
+      for (const f of faturamentos) {
+        faturamentoTotal += f
+        if (f > faturamentoMaximo) faturamentoMaximo = f
+        if (f < faturamentoMinimo) faturamentoMinimo = f
+      }
       const faturamentoMedio = faturamentos.length > 0 ? faturamentoTotal / faturamentos.length : 0
-      const faturamentoMaximo = faturamentos.length > 0 ? Math.max(...faturamentos) : 0
-      const faturamentoMinimo = faturamentos.length > 0 ? Math.min(...faturamentos) : 0
 
       const contagemNivel = { A: 0, B: 0, C: 0, Outros: 0 }
       for (const reg of state.dados) {
@@ -362,11 +380,10 @@ export const useUploadStore = defineStore('upload', {
     async validarDados() {
       this.errosValidacao = []
       const primeiraLinha = this.dados[0] || {}
+      const colunasAusentes = COLUNAS_OBRIGATORIAS.filter((coluna) => !(coluna in primeiraLinha))
 
-      for (const coluna of COLUNAS_OBRIGATORIAS) {
-        if (!(coluna in primeiraLinha)) {
-          this.errosValidacao.push(`Coluna obrigatória ausente: ${coluna}`)
-        }
+      for (const coluna of colunasAusentes) {
+        this.errosValidacao.push(`Coluna obrigatória ausente: ${coluna}`)
       }
 
       const codigosEncontrados = new Set()
@@ -376,11 +393,24 @@ export const useUploadStore = defineStore('upload', {
         registro._problemas = []
 
         for (const coluna of COLUNAS_OBRIGATORIAS) {
+          if (colunasAusentes.includes(coluna)) {
+            registro._problemas.push(`Coluna ${coluna} ausente`)
+            continue
+          }
           const valor = registro[coluna]
           if (valor === null || valor === undefined || String(valor).trim() === '') {
             const msg = `Linha ${linha}: ${coluna} é obrigatório.`
             this.errosValidacao.push(msg)
             registro._problemas.push(`Campo ${coluna} é obrigatório`)
+          }
+        }
+
+        for (const [campo, max] of Object.entries(TAMANHOS_MAXIMOS)) {
+          const val = String(registro[campo] ?? '').trim()
+          if (val.length > max) {
+            const msg = `Linha ${linha}: ${campo} excede ${max} caracteres.`
+            this.errosValidacao.push(msg)
+            registro._problemas.push(`${campo} excede ${max} caracteres`)
           }
         }
 
@@ -406,10 +436,19 @@ export const useUploadStore = defineStore('upload', {
         // Validação do faturamento (suporta R$, ponto de milhar e vírgula decimal)
         if (registro.faturamento_anual !== null && registro.faturamento_anual !== undefined && String(registro.faturamento_anual).trim() !== '') {
           const faturamento = parseNumero(registro.faturamento_anual)
-          if (faturamento === null || faturamento <= 0) {
+          if (faturamento === null || faturamento <= 0 || faturamento >= LIMITE_FATURAMENTO) {
             const msg = `Linha ${linha}: faturamento anual inválido.`
             this.errosValidacao.push(msg)
             registro._problemas.push('Faturamento anual inválido')
+          }
+        }
+
+        // Validação dos serviços contratados (não aceitar apenas separadores)
+        if (registro.servicos_contratados !== null && registro.servicos_contratados !== undefined && String(registro.servicos_contratados).trim() !== '') {
+          if (this.tratarServicos(registro.servicos_contratados).length === 0) {
+            const msg = `Linha ${linha}: nenhum serviço informado.`
+            this.errosValidacao.push(msg)
+            registro._problemas.push('Nenhum serviço informado')
           }
         }
 
@@ -431,9 +470,14 @@ export const useUploadStore = defineStore('upload', {
           registro._problemas.push(`UF "${uf}" inválida`)
         }
 
-        // Verificação de duplicidade de código
+        // Validação de formato e duplicidade de código
         const codigo = String(registro.codigo_cliente ?? '').trim().toUpperCase()
         if (codigo) {
+          if (!RE_CODIGO_CLIENTE.test(codigo)) {
+            const msg = `Linha ${linha}: código "${codigo}" inválido (use apenas letras, números, '-' ou '_').`
+            this.errosValidacao.push(msg)
+            registro._problemas.push('Código em formato inválido')
+          }
           if (codigosEncontrados.has(codigo)) {
             const msg = `Linha ${linha}: código ${codigo} duplicado.`
             this.errosValidacao.push(msg)
@@ -527,14 +571,14 @@ export const useUploadStore = defineStore('upload', {
           })),
         }
 
-        const { data } = await api.post('/uploads/validadas', payload)
+        const { data } = await api.post('/uploads/validadas', payload, { timeout: 300000 })
         this.resultadoEtl = data
         this.etapa = 5
 
         // Atualiza imediatamente a store global de análises para Dashboard, Insights e Histórico
         const analyticsStore = useAnalyticsStore()
         analyticsStore.definirLoteAtual(data)
-        analyticsStore.carregarLotes(true)
+        await analyticsStore.carregarLotes(true)
 
         const qtdAnalisados = data.linhasValidas ?? linhasValidas.length
         const loteTexto = data.loteId ? ` (Lote #${data.loteId})` : ''
@@ -594,7 +638,6 @@ export const useUploadStore = defineStore('upload', {
 
       const dataHora = new Date().toLocaleString('pt-BR')
       const totalLinhas = this.dados.length
-      const colunas = Object.keys(this.dados[0] || {}).filter((k) => !k.startsWith('_'))
       const totalConflitos = this.errosValidacao?.length || 0
 
       let linhasComProblema = 0
@@ -639,10 +682,10 @@ export const useUploadStore = defineStore('upload', {
           textColor: [45, 50, 55],
         },
         columnStyles: {
-          0: { width: 38 },
-          1: { width: 110 },
-          2: { width: 44 },
-          3: { width: 'auto' },
+          0: { cellWidth: 38 },
+          1: { cellWidth: 110 },
+          2: { cellWidth: 44 },
+          3: { cellWidth: 'auto' },
         },
       })
 
@@ -662,7 +705,7 @@ export const useUploadStore = defineStore('upload', {
           body: insightsPython.map((frase, idx) => [idx + 1, frase]),
           theme: 'grid',
           styles: { fontSize: 7.5, cellPadding: 2, textColor: [45, 50, 55], lineColor: [225, 230, 235] },
-          columnStyles: { 0: { width: 10, halign: 'center' }, 1: { width: 'auto' } },
+          columnStyles: { 0: { cellWidth: 10, halign: 'center' }, 1: { cellWidth: 'auto' } },
         })
         currentY = doc.lastAutoTable.finalY + 8
       }
@@ -713,9 +756,9 @@ export const useUploadStore = defineStore('upload', {
             lineColor: [225, 230, 235],
           },
           columnStyles: {
-            0: { width: 16, halign: 'center' },
-            1: { width: 30 },
-            2: { width: 'auto' },
+            0: { cellWidth: 16, halign: 'center' },
+            1: { cellWidth: 30 },
+            2: { cellWidth: 'auto' },
           },
         })
 
@@ -745,13 +788,14 @@ export const useUploadStore = defineStore('upload', {
         Array.isArray(registro.servicos_contratados)
           ? registro.servicos_contratados.join(', ')
           : registro.servicos_contratados || '—',
+        registro.data_contratacao || '—',
         [registro.cidade, registro.uf].filter(Boolean).join('/') || '—',
       ])
 
       autoTable(doc, {
         startY: currentY + 2.5,
         margin: { left: 14, right: 14, bottom: 12 },
-        head: [['#', 'Código', 'Cliente', 'Consultor', 'Segmento', 'Nível', 'Faturamento (R$)', 'Serviços', 'Cidade/UF']],
+        head: [['#', 'Código', 'Cliente', 'Consultor', 'Segmento', 'Nível', 'Faturamento (R$)', 'Serviços', 'Data', 'Cidade/UF']],
         body: dadosBody,
         theme: 'grid',
         headStyles: {
@@ -772,15 +816,16 @@ export const useUploadStore = defineStore('upload', {
           fillColor: [250, 251, 252],
         },
         columnStyles: {
-          0: { width: 10, halign: 'center' },
-          1: { width: 24 },
-          2: { width: 50 },
-          3: { width: 36 },
-          4: { width: 28 },
-          5: { width: 14, halign: 'center' },
-          6: { width: 32, halign: 'right' },
-          7: { width: 45 },
-          8: { width: 30 },
+          0: { cellWidth: 9, halign: 'center' },
+          1: { cellWidth: 22 },
+          2: { cellWidth: 44 },
+          3: { cellWidth: 32 },
+          4: { cellWidth: 24 },
+          5: { cellWidth: 12, halign: 'center' },
+          6: { cellWidth: 28, halign: 'right' },
+          7: { cellWidth: 42 },
+          8: { cellWidth: 22, halign: 'center' },
+          9: { cellWidth: 28 },
         },
       })
 
