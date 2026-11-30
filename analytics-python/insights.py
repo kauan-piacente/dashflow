@@ -26,13 +26,19 @@ def gerar_insights(resumo, por_segmento, por_nivel, por_consultor, por_servico, 
             f"{top['clientes']} clientes ({_virg(top['percentual'])}% da base e {_virg(top['percentualFaturamento'])}% do faturamento)."
         )
 
-    if resumo["media"] and resumo["mediana"] and resumo["media"] > resumo["mediana"] * 1.1:
-        ins.append(
-            f"A média de faturamento ({brl(resumo['media'])}) é maior que a mediana ({brl(resumo['mediana'])}): "
-            "poucos clientes muito grandes puxam a média para cima, então a mediana descreve melhor o cliente típico."
-        )
-    elif resumo["media"] and resumo["mediana"]:
-        ins.append(f"Média ({brl(resumo['media'])}) e mediana ({brl(resumo['mediana'])}) são próximas: a carteira é equilibrada.")
+    if resumo["media"] and resumo["mediana"]:
+        if resumo["media"] > resumo["mediana"] * 1.1:
+            ins.append(
+                f"A média de faturamento ({brl(resumo['media'])}) é maior que a mediana ({brl(resumo['mediana'])}): "
+                "poucos clientes muito grandes puxam a média para cima, então a mediana descreve melhor o cliente típico."
+            )
+        elif resumo["media"] < resumo["mediana"] * 0.9:
+            ins.append(
+                f"A média de faturamento ({brl(resumo['media'])}) é menor que a mediana ({brl(resumo['mediana'])}): "
+                "clientes menores na base puxam a média para baixo em relação ao cliente típico."
+            )
+        else:
+            ins.append(f"Média ({brl(resumo['media'])}) e mediana ({brl(resumo['mediana'])}) são próximas: a carteira é equilibrada.")
 
     a = next((n for n in por_nivel if n["nivel"] == "A"), None)
     if a:
@@ -61,12 +67,15 @@ def gerar_insights(resumo, por_segmento, por_nivel, por_consultor, por_servico, 
             ins.append(f"As contratações ficaram distribuídas ao longo do tempo: no máximo {pico} por mês, repetido em {len(meses)} meses.")
 
     r = correlacao.get("pearson") if correlacao else None
-    if r is not None:
+    p = correlacao.get("p") if correlacao else None
+    if r is not None and p is not None and p < 0.05:
         if r >= 0.4:
             ins.append("Clientes com mais serviços contratados tendem a gerar maior faturamento — vale priorizar ações de cross-sell.")
         elif r <= -0.4:
             ins.append("Clientes com menos serviços concentram maior faturamento; vale avaliar pacotes de maior valor unitário.")
         else:
             ins.append("O faturamento não depende apenas da quantidade de serviços contratados — o porte do cliente pesa mais que o volume de módulos.")
+    elif r is not None:
+        ins.append("O faturamento não apresentou relação estatística significativa com a quantidade de serviços contratados — o porte do cliente pesa mais.")
 
     return ins
