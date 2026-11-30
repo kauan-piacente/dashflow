@@ -48,10 +48,14 @@ export const useAnalyticsStore = defineStore('analytics', {
       this.carregando = true
       this.erro = ''
       try {
-        const { data } = await api.get('/uploads/ultimo')
+        const resp = await api.get('/uploads/ultimo')
         if (seq !== seqLoteAtual) return this.loteAtual
-        this.loteAtual = data
-        return data
+        if (resp.status === 204 || !resp.data) {
+          this.loteAtual = null
+          return null
+        }
+        this.loteAtual = resp.data
+        return resp.data
       } catch (erro) {
         if (seq !== seqLoteAtual) return this.loteAtual
         if (erro.response?.status === 404) {

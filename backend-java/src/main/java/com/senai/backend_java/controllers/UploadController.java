@@ -4,6 +4,7 @@ import java.util.List;
 import java.util.Map;
 
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -47,8 +48,12 @@ public class UploadController {
   }
 
   @GetMapping("/ultimo")
-  public Map<String, Object> buscarUltimo(Authentication authentication) {
-    return service.buscarEstatisticaLote(null, authentication);
+  public ResponseEntity<Map<String, Object>> buscarUltimo(Authentication authentication) {
+    Map<String, Object> lote = service.buscarEstatisticaLote(null, authentication);
+    if (lote == null) {
+      return ResponseEntity.noContent().build();
+    }
+    return ResponseEntity.ok(lote);
   }
 
   @GetMapping("/{id}")

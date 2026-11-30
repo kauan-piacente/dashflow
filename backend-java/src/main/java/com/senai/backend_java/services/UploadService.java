@@ -223,6 +223,9 @@ public class UploadService {
                     return m;
                 });
         if (rows.isEmpty()) {
+            if (loteId == null) {
+                return null;
+            }
             throw new ApiException(HttpStatus.NOT_FOUND, "Nenhum lote processado encontrado.");
         }
         return rows.get(0);
