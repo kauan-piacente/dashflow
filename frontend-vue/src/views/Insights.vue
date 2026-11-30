@@ -4,6 +4,10 @@ import { useRouter } from 'vue-router'
 import InsightsSkeleton from '../components/skeletons/InsightsSkeleton.vue'
 import { useAnalyticsStore } from '../stores/analyticsStore'
 import { useUiStore } from '../stores/uiStore'
+import { Chart as ChartJS, CategoryScale, LinearScale, BarElement, Tooltip } from 'chart.js'
+import { Bar } from 'vue-chartjs'
+
+ChartJS.register(CategoryScale, LinearScale, BarElement, Tooltip)
 
 const router = useRouter()
 const analyticsStore = useAnalyticsStore()
@@ -145,6 +149,95 @@ async function trocarLote(event) {
 function selecionarMes(idx) {
   mesSelecionadoIdx.value = idx
 }
+
+// Gráfico de barras horizontais — padrões de contratação
+const servicosData = computed(() => ({
+  labels: porServico.value.map((s) => s.servico),
+  datasets: [
+    {
+      label: 'Adesão (%)',
+      data: porServico.value.map((s) => Math.min(100, s.percentual || 0)),
+      backgroundColor: '#3c6e71',
+      borderRadius: 999,
+      borderSkipped: false,
+      barThickness: 12,
+    },
+  ],
+}))
+
+const servicosOptions = computed(() => ({
+  indexAxis: 'y',
+  responsive: true,
+  maintainAspectRatio: false,
+  plugins: {
+    legend: { display: false },
+    tooltip: {
+      callbacks: {
+        label: (ctx) => {
+          const s = porServico.value[ctx.dataIndex]
+          return ` ${s?.percentual ?? 0}% (${s?.contratos ?? 0} contratos)`
+        },
+      },
+    },
+  },
+  scales: {
+    x: {
+      min: 0,
+      max: 100,
+      grid: { color: '#f0f4f1' },
+      ticks: { color: '#718281', callback: (v) => `${v}%` },
+    },
+    y: { grid: { display: false }, ticks: { color: '#353535', font: { weight: '600' } } },
+  },
+}))
+
+const alturaServicos = computed(() => `${Math.max(160, porServico.value.length * 44)}px`)
+
+// Gráfico de colunas — evolução mensal (clicável)
+const mesesData = computed(() => ({
+  labels: mesesGrafico.value.map((m) => m.label),
+  datasets: [
+    {
+      label: 'Faturamento',
+      data: mesesGrafico.value.map((m) => m.faturamento || 0),
+      backgroundColor: mesesGrafico.value.map((_, i) => (mesDestaque.value?.idx === i ? '#F7F8F3' : '#3c6e71')),
+      hoverBackgroundColor: mesesGrafico.value.map((_, i) => (mesDestaque.value?.idx === i ? '#F7F8F3' : '#527d80')),
+      borderRadius: { topLeft: 6, topRight: 6 },
+      borderSkipped: 'bottom',
+    },
+  ],
+}))
+
+const mesesOptions = computed(() => ({
+  responsive: true,
+  maintainAspectRatio: false,
+  onClick: (_evt, elements) => {
+    if (elements.length) selecionarMes(elements[0].index)
+  },
+  onHover: (evt, elements) => {
+    if (evt.native?.target) evt.native.target.style.cursor = elements.length ? 'pointer' : 'default'
+  },
+  plugins: {
+    legend: { display: false },
+    tooltip: {
+      backgroundColor: '#353535',
+      callbacks: {
+        label: (ctx) => {
+          const m = mesesGrafico.value[ctx.dataIndex]
+          return ` ${formatarMoedaCurta(m.faturamento)} (${m.clientes} clientes)`
+        },
+      },
+    },
+  },
+  scales: {
+    x: {
+      grid: { display: false },
+      border: { color: '#3c6e71' },
+      ticks: { color: '#d9d9d9', font: { weight: '700' } },
+    },
+    y: { display: false, beginAtZero: true },
+  },
+}))
 
 function formatarMoedaCurta(valor) {
   if (valor === null || valor === undefined) return '—'
@@ -347,22 +440,8 @@ function formatarMesCurto(ym) {
                 <p class="mt-1 text-sm text-[#353535]/70">Adesão dos serviços na carteira analisada.</p>
               </div>
 
-              <div class="space-y-5">
-                <div v-for="pattern in porServico" :key="pattern.servico">
-                  <div class="mb-2 flex items-end justify-between gap-2">
-                    <div class="min-w-0">
-                      <span class="font-semibold text-[#353535]">{{ pattern.servico }}</span>
-                      <span class="ml-2 text-xs text-[#718281]">({{ pattern.contratos }} contratos)</span>
-                    </div>
-                    <span class="shrink-0 text-base font-bold text-[#3c6e71]">{{ pattern.percentual }}%</span>
-                  </div>
-                  <div class="h-2.5 w-full overflow-hidden rounded-full border border-[#d9d9d9] bg-[#F7F8F3]">
-                    <div
-                      class="h-full rounded-full bg-[#3c6e71] transition-all duration-700 ease-out"
-                      :style="{ width: Math.min(100, pattern.percentual) + '%' }"
-                    ></div>
-                  </div>
-                </div>
+              <div class="relative w-full" :style="{ height: alturaServicos }">
+                <Bar :data="servicosData" :options="servicosOptions" role="img" aria-label="Adesão dos serviços" />
               </div>
             </div>
 
@@ -388,36 +467,8 @@ function formatarMesCurto(ym) {
                   </div>
                 </div>
 
-                <div
-                  v-if="mesesGrafico.length"
-                  class="mt-6 flex h-36 items-end gap-2 border-b border-[#3c6e71] pb-2 sm:gap-3"
-                >
-                  <button
-                    v-for="(m, idx) in mesesGrafico"
-                    :key="m.mes"
-                    type="button"
-                    @click="selecionarMes(idx)"
-                    :aria-label="`${m.label}: ${formatarMoedaCurta(m.faturamento)}, ${m.clientes} clientes`"
-                    class="group relative flex-1 cursor-pointer rounded-t-md border-0 transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-white"
-                    :class="
-                      mesDestaque?.idx === idx
-                        ? 'bg-[#F7F8F3] shadow-[0_0_15px_rgba(247,248,243,0.3)] hover:opacity-95'
-                        : 'bg-[#3c6e71] hover:bg-[#527d80]'
-                    "
-                    :style="{ height: m.altura + '%' }"
-                  >
-                    <span
-                      class="pointer-events-none absolute -top-11 left-1/2 z-20 hidden -translate-x-1/2 whitespace-nowrap rounded-lg bg-[#353535] px-2.5 py-1 text-[11px] font-bold text-white opacity-0 shadow-lg transition-opacity group-hover:opacity-100 sm:block"
-                    >
-                      {{ formatarMoedaCurta(m.faturamento) }} ({{ m.clientes }})
-                    </span>
-                  </button>
-                </div>
-                <div
-                  v-if="mesesGrafico.length"
-                  class="mt-3 flex justify-between text-[11px] font-bold tracking-wider text-[#d9d9d9] sm:text-xs"
-                >
-                  <span v-for="m in mesesGrafico" :key="m.mes" class="flex-1 text-center">{{ m.label }}</span>
+                <div v-if="mesesGrafico.length" class="relative mt-6 h-44 w-full">
+                  <Bar :data="mesesData" :options="mesesOptions" role="img" aria-label="Evolução de faturamento por mês" />
                 </div>
               </div>
             </div>
