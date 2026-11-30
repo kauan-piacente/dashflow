@@ -138,7 +138,12 @@ public class PythonEtlService {
                         + (ultimaIo != null ? "" : ""));
     }
 
-    private void aguardarBackoff(int tentativa) throws InterruptedException {
-        Thread.sleep(tentativa * 2000L);
+    private void aguardarBackoff(int tentativa) {
+        try {
+            Thread.sleep(tentativa * 2000L);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "A chamada ao serviço de análise foi interrompida.");
+        }
     }
 }
